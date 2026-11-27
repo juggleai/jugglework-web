@@ -1,44 +1,116 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="description" content="连接并诊断 JuggleWork Desktop 远程控制链路。" />
-    <title>JuggleWork Desktop 控制台</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="JuggleWork Web：远程连接桌面端，或直接与 AI 对话。" />
+    <title>JuggleWork</title>
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="JuggleWork" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/assets/logo.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/assets/logo.png" />
     <link rel="stylesheet" href="/styles.css" />
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <a class="skip-link" href="#mainContent">跳到主要内容</a>
-    <div class="ambient ambient-one"></div>
-    <div class="ambient ambient-two"></div>
 
+    <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+        <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1z"/></symbol>
+        <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+        <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9.5 4v16"/></symbol>
+        <symbol id="i-panel-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M14.5 4v16"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/></symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+        <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3 18V7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V10"/><path d="m3 18 2.6-7.2A2 2 0 0 1 7.5 9.5H21l-2.6 7.6a2 2 0 0 1-1.9 1.4z"/></symbol>
+        <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+        <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+        <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+        <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4M4 4v4h4M4 13a8 8 0 0 0 14.6 4M20 20v-4h-4"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/></symbol>
+        <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0 5 5L21 12.6 12.6 21a2.1 2.1 0 0 1-3-3L18 9.6"/><path d="M14.7 6.3 11 10"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+        <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 1 1 12 0v6l1.5 2h-15zM10 21h4"/></symbol>
+        <symbol id="i-list-todo" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/></symbol>
+        <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></symbol>
+        <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M15 8l4 4-4 4M19 12H9"/></symbol>
+        <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+        <symbol id="i-coins" viewBox="0 0 24 24"><circle cx="9" cy="9" r="6"/><path d="M15.5 6.3A6 6 0 1 1 8.3 15M9 7v4"/></symbol>
+        <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9S14.500 18.400 12 21c-2.500-2.600-3.800-5.600-3.800-9S9.500 5.600 12 3z"/></symbol>
+        <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+        <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></symbol>
+        <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.400 0 2-1 1.500-2.100-.5-1.100.2-2.400 1.500-2.400H17a4 4 0 0 0 4-4C21 7 17 3 12 3z"/><circle cx="7.500" cy="11" r="1"/><circle cx="10" cy="7.500" r="1"/><circle cx="14.500" cy="7.500" r="1"/></symbol>
+        <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.600-7 8-7s8 3 8 7"/></symbol>
+        <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.500 4.300 4.300 0 0 1 17.500 18z"/></symbol>
+        <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/></symbol>
+      </defs>
+    </svg>
+
+    <!-- 登录 -->
     <main id="mainContent">
       <section class="view login-view" id="loginView" aria-labelledby="loginTitle">
         <div class="login-card">
-          <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+          <img class="login-logo" src="/assets/logo.png" alt="" width="56" height="56" />
           <div class="login-heading">
-            <div class="eyebrow">JUGGLEWORK CONTROL</div>
             <h1 id="loginTitle">连接你的 Desktop</h1>
-            <p>使用 JuggleWork Cloud 账户登录，查看已注册设备。</p>
+            <p>使用 JuggleWork Cloud 账户登录，远程控制桌面端，或直接与 AI 对话。</p>
           </div>
 
-          <form id="loginForm" autocomplete="off">
+          <form id="loginForm" method="post" action="javascript:void(0)" autocomplete="off" novalidate>
             <div class="segmented" role="group" aria-label="登录方式">
-              <button type="button" class="active" data-login-mode="account">账号</button>
-              <button type="button" data-login-mode="email">邮箱</button>
+              <button type="button" class="active" data-login-mode="sms" aria-pressed="true">验证码</button>
+              <button type="button" data-login-mode="account" aria-pressed="false">账号</button>
+              <button type="button" data-login-mode="email" aria-pressed="false">邮箱</button>
             </div>
-            <label>
-              <span id="identityLabel">账号</span>
-              <input id="identity" required autocomplete="username" placeholder="输入 Cloud 账号" />
-            </label>
-            <label>
-              <span>密码</span>
-              <input id="password" required type="password" autocomplete="current-password" placeholder="输入密码" />
-            </label>
-            <button class="primary login-submit" id="loginButton" type="submit">
-              <span>登录</span><span aria-hidden="true">→</span>
-            </button>
+
+            <div id="loginSmsFields">
+              <label>
+                <span>手机号</span>
+                <input id="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="请输入手机号" aria-describedby="loginFieldTip" />
+              </label>
+              <label class="code-field">
+                <span>验证码</span>
+                <div class="code-row">
+                  <input id="smsCode" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 位验证码" aria-describedby="loginFieldTip" />
+                  <button class="ghost" id="sendCodeButton" type="button">获取验证码</button>
+                </div>
+              </label>
+            </div>
+
+            <div id="loginPasswordFields" class="hidden">
+              <label>
+                <span id="identityLabel">账号</span>
+                <input id="identity" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="输入 Cloud 账号" aria-describedby="loginFieldTip" />
+              </label>
+              <label>
+                <span>密码</span>
+                <input id="password" type="password" autocomplete="current-password" placeholder="输入密码" aria-describedby="loginFieldTip" />
+              </label>
+            </div>
+
+            <p class="field-tip" id="loginFieldTip" role="alert"></p>
+            <p class="field-hint" id="loginSmsHint">未注册的手机号验证后将自动创建账号。</p>
+            <button class="primary login-submit" id="loginButton" type="submit"><span id="loginButtonLabel">登录</span></button>
           </form>
 
           <div class="login-meta">
@@ -51,191 +123,219 @@
         </div>
       </section>
 
-      <section class="view device-view hidden" id="deviceView" aria-labelledby="devicePageTitle">
-        <div class="page-shell device-shell">
-          <header class="page-header">
-            <div class="wordmark"><span class="wordmark-symbol" aria-hidden="true">J</span> JuggleWork</div>
-            <button class="account-button" id="deviceLogoutButton" type="button">退出登录</button>
-          </header>
+      <!-- 应用壳层：左侧图标栏 + 侧栏 + 主面板 + 右侧面板 -->
+      <section class="app-shell hidden" id="appShell" data-sidebar="open" data-panel="closed" data-mode="chat">
+        <nav class="rail" aria-label="主导航">
+          <button class="rail-btn active" type="button" data-nav="chat" aria-label="首页" data-tip="首页"><svg class="icon"><use href="#i-home"/></svg></button>
+          <button class="rail-btn" type="button" data-nav="remote" aria-label="远程工作区" data-tip="远程工作区"><svg class="icon"><use href="#i-monitor"/></svg></button>
+          <div class="rail-spacer"></div>
+          <button class="rail-btn" type="button" id="themeToggle" aria-label="切换主题" data-tip="切换主题"><svg class="icon"><use href="#i-moon"/></svg></button>
+          <button class="rail-avatar" type="button" id="accountButton" aria-label="账户" data-tip="账户"><span id="accountInitial">J</span></button>
+        </nav>
 
-          <div class="page-intro">
-            <div>
-              <div class="eyebrow">DESKTOP FLEET</div>
-              <h1 id="devicePageTitle">选择一台 Desktop</h1>
-              <p>在线设备可以建立控制链路；离线设备仅展示最近一次连接信息。</p>
+        <div class="backdrop hidden" id="backdrop"></div>
+
+        <div class="workbench">
+        <div class="sidebar-resizer" id="sidebarResizer" role="separator" aria-orientation="vertical" aria-label="调整侧栏宽度" tabindex="0" data-tip="拖动调整宽度，双击恢复" data-tip-side="right"></div>
+        <aside class="sidebar" id="sidebar" aria-label="侧栏">
+          <header class="sidebar-head">
+            <h2 id="sidebarTitle">JuggleWork</h2>
+            <div class="sidebar-head-actions">
+              <button class="icon-btn" type="button" id="sidebarSearchToggle" aria-label="搜索" data-tip="搜索"><svg class="icon"><use href="#i-search"/></svg></button>
+              <button class="icon-btn" type="button" id="sidebarFoldButton" data-toggle-sidebar aria-label="收起侧栏" data-tip="收起侧栏"><svg class="icon"><use href="#i-sidebar"/></svg></button>
             </div>
-            <div class="device-toolbar">
-              <label class="auto-refresh"><input id="autoRefresh" type="checkbox" checked /> 自动刷新</label>
-              <button class="ghost" id="refreshDevicesButton" type="button" disabled>刷新设备</button>
-            </div>
+          </header>
+          <div class="sidebar-search hidden" id="sidebarSearch">
+            <input id="sidebarSearchInput" type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off" />
           </div>
 
-          <section class="device-fleet" aria-label="Desktop 设备列表">
-            <div class="fleet-summary">
-              <span><strong id="onlineDeviceCount">0</strong> 台在线</span>
-              <span id="totalDeviceCount">0 台设备</span>
-            </div>
-            <div class="device-list" id="deviceList">
-              <div class="empty-state">
-                <div class="radar"></div>
-                <strong>正在加载 Desktop</strong>
-                <span>设备上线后会显示在这里</span>
+          <!-- 远程模式 -->
+          <div class="sidebar-body" id="sidebarRemote">
+            <button class="device-pill" id="devicePill" type="button" aria-haspopup="true">
+              <span class="device-dot" id="devicePillDot"></span>
+              <span class="device-pill-copy"><strong id="devicePillName">未选择设备</strong><small id="devicePillMeta">点击选择 Desktop</small></span>
+              <svg class="icon"><use href="#i-chevron-down"/></svg>
+            </button>
+            <div class="popover hidden" id="devicePopover" role="menu"></div>
+            <div class="tree" id="workspaceList"><div class="tree-empty">选择一台在线 Desktop 后显示工作区</div></div>
+          </div>
+
+          <!-- AI 对话模式 -->
+          <div class="sidebar-body hidden" id="sidebarChat">
+            <button class="nav-row" type="button" id="newChatButton"><svg class="icon"><use href="#i-edit"/></svg><span>新聊天</span></button>
+            <div class="tree" id="conversationList"><div class="tree-empty">正在读取对话…</div></div>
+          </div>
+
+          <!-- 设置模式 -->
+          <nav class="sidebar-body hidden" id="sidebarSettings" aria-label="设置导航"></nav>
+
+        </aside>
+
+        <div class="stage">
+          <!-- 设备列表页 -->
+          <section class="page hidden" id="devicesPage" aria-labelledby="devicesTitle">
+            <header class="topbar"><button class="icon-btn only-compact" type="button" data-toggle-sidebar aria-label="侧栏"><svg class="icon"><use href="#i-sidebar"/></svg></button><h1 id="devicesTitle">设备</h1>
+              <div class="topbar-actions">
+                <label class="check-inline"><input id="autoRefresh" type="checkbox" checked /> 自动刷新</label>
+                <button class="ghost" id="refreshDevicesButton" type="button" disabled>刷新</button>
               </div>
-            </div>
+            </header>
+            <div class="page-scroll"><div class="page-inner">
+              <p class="page-lead">在线设备可以建立控制链路；离线设备仅展示最近一次连接信息。</p>
+              <div class="fleet-summary"><span><strong id="onlineDeviceCount">0</strong> 台在线</span><span id="totalDeviceCount">0 台设备</span></div>
+              <div class="device-list" id="deviceList"><div class="empty-state"><strong>正在加载 Desktop</strong><span>设备上线后会显示在这里</span></div></div>
+            </div></div>
           </section>
-        </div>
-      </section>
 
-      <section class="view detail-view hidden" id="detailView" aria-labelledby="detailPageTitle">
-        <div class="page-shell detail-shell">
-          <header class="page-header detail-header">
-            <button class="back-button" id="backToDevicesButton" type="button"><span aria-hidden="true">←</span> 所有 Desktop</button>
-            <div class="detail-device-identity">
-              <span class="device-dot online"></span>
-              <div><strong id="detailPageTitle">Desktop</strong><small id="detailDeviceMeta">在线</small></div>
-            </div>
-            <button class="account-button" id="logoutButton" type="button">退出登录</button>
-          </header>
+          <!-- 会话页（远程 / 对话共用） -->
+          <section class="page" id="conversationPage">
+            <header class="topbar session-topbar">
+              <button class="icon-btn only-compact" type="button" data-toggle-sidebar aria-label="侧栏"><svg class="icon"><use href="#i-sidebar"/></svg></button>
+              <span class="live-dot" id="stageDot"></span>
+              <div class="topbar-title"><strong id="sessionStageTitle">JuggleWork</strong><span id="sessionStageMeta">选择或新建一个会话</span></div>
+              <div class="topbar-actions">
+                <span class="stream-state" id="snapshotStatus"></span>
+                <button class="icon-btn" type="button" id="renameButton" aria-label="重命名" data-tip="重命名" hidden><svg class="icon"><use href="#i-edit"/></svg></button>
+                <button class="icon-btn" type="button" id="deleteButton" aria-label="删除" data-tip="删除" hidden><svg class="icon"><use href="#i-trash"/></svg></button>
+                <button class="icon-btn" type="button" id="panelToggle" aria-label="详情面板" data-tip="详情面板"><svg class="icon"><use href="#i-panel-right"/></svg></button>
+              </div>
+            </header>
 
-          <section class="notice warning" id="scopeNotice">
-            <div class="notice-icon">!</div>
-            <div>
-              <strong>当前测试范围</strong>
-              <p>选定会话使用短期 scoped control session，通过持久化 command、可恢复 SSE 增量事件和有界轮询兜底保持同步。重同步期间保留 transcript 并暂停不安全操作。</p>
-              <p>设备身份指纹可通过独立渠道比对；此页面无法抵御 Cloud 主动投递恶意 JavaScript。</p>
-            </div>
-            <button class="ghost notification-button" id="notificationButton" type="button">启用安全通知</button>
-          </section>
-
-          <section class="card control-card">
-            <div class="card-heading">
-              <div>
-                <span class="module-index">01</span>
-                <div><span class="module-kicker">CONTROL PLANE</span><h2>控制链路就绪度</h2></div>
-              </div>
-              <span class="badge neutral" id="controlBadge">不可用</span>
-            </div>
-            <div class="readiness" id="readiness"></div>
-            <div class="workspace-browser" id="remoteBrowser">
-              <div class="workspace-browser-heading">
-                <div><span class="module-kicker">REMOTE CONTENT</span><strong>WORKSPACES</strong></div>
-                <span id="workspaceCount">0</span>
-              </div>
-              <div class="workspace-tree" id="workspaceList"><div class="browser-empty">正在读取当前 Desktop 的工作区</div></div>
-            </div>
-            <form class="create-session-panel hidden" id="createSessionForm">
-              <label>
-                <span>New empty session title</span>
-                <input id="sessionTitleInput" aria-describedby="sessionTitleLimit createSessionGuidance" placeholder="Title only; prompt is sent separately" />
-                <small id="sessionTitleLimit">Maximum 120 Unicode code points. Control characters are not allowed.</small>
-              </label>
-              <div class="button-row">
-                <button class="primary" id="createSessionButton" type="submit" disabled>Create empty session</button>
-                <button class="ghost" id="cancelCreateSessionButton" type="button">Cancel</button>
-              </div>
-              <p class="mutation-guidance hidden" id="createSessionGuidance" role="status"></p>
-            </form>
-            <div class="control-session-status hidden" id="controlSessionStatus" role="status">
+            <div class="notice-bar hidden" id="controlSessionStatus" role="status">
               <div><strong id="controlSessionStatusTitle">Control session active</strong><span id="controlSessionStatusDetail"></span></div>
-              <button class="ghost hidden" id="renewControlSessionButton" type="button">Renew session</button>
+              <button class="ghost hidden" id="renewControlSessionButton" type="button">续期</button>
             </div>
-            <div class="session-stage hidden" id="sessionStage">
-              <header class="session-stage-header">
-                <button class="session-close" id="closeSessionButton" type="button" aria-label="关闭会话"><span aria-hidden="true">←</span></button>
-                <div><strong id="sessionStageTitle">Session</strong><span id="sessionStageMeta">—</span></div>
-              <div class="session-stage-actions">
-                <span id="snapshotStatus">—</span>
-                  <button class="ghost session-abort-button" type="button" disabled data-operation="session.abort">停止</button>
-                </div>
-              </header>
-              <div class="conversation-history snapshot" id="snapshot"><div class="browser-empty">正在读取会话历史</div></div>
-              <div class="conversation-composer" id="promptPanel">
-                <div class="composer-status hidden" id="pendingOperationStatus" role="status"></div>
-                <textarea id="promptInput" rows="3" aria-label="消息" placeholder="Ask anything, use @ to mention…"></textarea>
-                <div class="composer-footer">
-                  <div class="busy-mode">
-                    <span class="composer-model">Desktop</span>
-                    <select id="whenBusySelect" aria-label="会话忙碌时">
+
+            <div class="conversation" id="conversationScroll">
+              <div class="conversation-inner">
+                <div id="snapshot" class="snapshot"></div>
+                <div id="chatThread" class="chat-thread hidden"></div>
+              </div>
+            </div>
+            <button class="jump-latest hidden" id="jumpLatest" type="button" aria-label="回到最新"><svg class="icon"><use href="#i-chevron-down"/></svg></button>
+
+            <div class="composer-wrap" id="composerWrap">
+              <div class="composer-status hidden" id="pendingOperationStatus" role="status"></div>
+              <div class="composer" id="promptPanel">
+                <textarea id="promptInput" rows="1" aria-label="消息" placeholder="描述你的任务…"></textarea>
+                <div class="composer-row">
+                  <div class="composer-left">
+                    <select class="composer-select hidden" id="modelSelect" aria-label="模型"></select>
+                    <select class="composer-select" id="whenBusySelect" aria-label="会话忙碌时">
                       <option value="reject">忙碌时拒绝</option>
                       <option value="steer">Steer 当前运行</option>
                       <option value="enqueue">本机持久排队</option>
                     </select>
                   </div>
-                  <button class="composer-send" id="sendPromptButton" type="button" disabled aria-label="发送消息"><span aria-hidden="true">↑</span></button>
+                  <div class="composer-right">
+                    <span class="composer-hint" id="composerHint"></span>
+                    <button class="send-btn" id="sendPromptButton" type="button" disabled aria-label="发送消息"><svg class="icon"><use href="#i-send"/></svg></button>
+                    <button class="send-btn stop hidden" id="stopButton" type="button" aria-label="停止"><svg class="icon"><use href="#i-stop"/></svg></button>
+                  </div>
                 </div>
               </div>
             </div>
-            <div class="command-buttons utility-operations" aria-hidden="true">
-              <button type="button" disabled data-operation="workspace.list">workspace.list</button>
-              <button type="button" disabled data-operation="session.list">session.list</button>
-              <button type="button" disabled data-operation="session.create" class="create-btn">session.create</button>
-              <button type="button" disabled data-operation="session.snapshot">session.snapshot</button>
-              <button type="button" disabled data-operation="session.prompt" class="prompt-btn">session.prompt</button>
-            </div>
-            <span class="hidden" id="sessionCount">0</span>
-            <button class="hidden" id="cancelPromptButton" type="button">取消</button>
           </section>
 
-          <div class="detail-grid">
-            <section class="card connection-card">
-              <div class="card-heading">
-                <div>
-                  <span class="module-index">02</span>
-                  <div><span class="module-kicker">NETWORK</span><h2>Cloud 连接</h2></div>
-                </div>
-                <button class="ghost" id="healthButton" type="button">重新检测</button>
-              </div>
-              <div class="cloud-address">
-                <span class="pulse" id="cloudPulse"></span>
-                <div><strong id="cloudLabel">等待检测</strong><small id="cloudDetail">https://work.juggle.im</small></div>
-              </div>
-              <label class="server-field">
-                <span>Server 地址</span>
-                <input id="baseUrl" type="url" value="https://work.juggle.im" spellcheck="false" />
-              </label>
-              <div class="metrics compact" id="cloudMetrics">
-                <div><span>Ready</span><strong>—</strong></div>
-                <div><span>CORS</span><strong>—</strong></div>
-                <div><span>WSS 路由</span><strong>—</strong></div>
-              </div>
-            </section>
-
-            <section class="card policy-card">
-              <div class="card-heading">
-                <div>
-                  <span class="module-index">03</span>
-                  <div><span class="module-kicker">ACCESS</span><h2>组织与策略</h2></div>
-                </div>
-                <button class="ghost" id="refreshPolicyButton" type="button" disabled>刷新</button>
-              </div>
-              <label>
-                <span>活动组织</span>
-                <select id="organization" disabled><option value="">登录后加载</option></select>
-              </label>
-              <div class="policy-version">
-                <span>策略版本</span>
-                <code id="policyVersion">—</code>
-              </div>
-              <div class="gate-list" id="gateList"></div>
-            </section>
-          </div>
-
-          <section class="card log-card">
-            <div class="card-heading">
-              <div>
-                <span class="module-index">04</span>
-                <div><span class="module-kicker">OBSERVABILITY</span><h2>诊断日志</h2></div>
-              </div>
-              <div class="heading-actions">
-                <button class="ghost" id="copyReportButton" type="button">复制报告</button>
-                <button class="ghost" id="clearLogButton" type="button">清空</button>
-              </div>
-            </div>
-            <div class="log" id="log" role="log" aria-live="polite"></div>
+          <!-- 设置页 -->
+          <section class="page hidden" id="settingsPage" aria-labelledby="settingsTitle">
+            <header class="topbar"><button class="icon-btn only-compact" type="button" data-toggle-sidebar aria-label="设置导航"><svg class="icon"><use href="#i-sidebar"/></svg></button><h1 id="settingsTitle">通用</h1></header>
+            <div class="page-scroll"><div class="page-inner settings">
+              <section class="setting-section" data-settings-section="general">
+                <div class="setting-row"><div class="setting-copy"><strong>活动组织</strong><span>决定设备、策略和 AI 对话属于哪个组织。</span></div><select id="organization" disabled><option value="">登录后加载</option></select></div>
+                <div class="setting-row"><div class="setting-copy"><strong>策略版本</strong><span>Cloud 下发的远程控制策略。</span></div><span class="setting-value"><code id="policyVersion">—</code><button class="ghost" id="refreshPolicyButton" type="button" disabled>刷新</button></span></div>
+              </section>
+              <section class="setting-section" data-settings-section="appearance">
+                <div class="setting-row"><div class="setting-copy"><strong>主题</strong><span>匹配系统或强制浅色/深色模式。</span></div><div class="segmented" role="group" aria-label="主题"><button type="button" data-theme-choice="system">跟随系统</button><button type="button" data-theme-choice="light">浅色</button><button type="button" data-theme-choice="dark">深色</button></div></div>
+              </section>
+              <section class="setting-section" data-settings-section="notifications">
+                <div class="setting-row"><div class="setting-copy"><strong>桌面通知</strong><span>仅在你点击后申请权限。标题与正文使用固定语义文本，不包含对话内容、路径或标识。</span></div><button class="ghost notification-button" id="notificationButton" type="button">启用安全通知</button></div>
+              </section>
+              <section class="setting-section" data-settings-section="remote">
+                <div class="setting-row stacked"><div class="setting-copy"><strong>远程控制就绪度</strong><span>连接 Desktop 前需要全部满足。</span></div><span class="badge neutral" id="controlBadge">不可用</span></div>
+                <div class="readiness" id="readiness"></div>
+                <div class="gate-list" id="gateList"></div>
+              </section>
+              <section class="setting-section" data-settings-section="account">
+                <div class="account-card"><span class="account-avatar" id="settingsAvatar">J</span><div><strong id="settingsAccountName">已登录</strong><small id="settingsAccountMeta">—</small></div></div>
+                <div class="setting-row"><div class="setting-copy"><strong>积分余额</strong><span>当前组织可用积分。</span></div><span class="setting-value"><strong id="settingsPoints">—</strong><button class="ghost" id="openBillingButton" type="button">充值与账单</button></span></div>
+                <div class="setting-row"><div class="setting-copy"><strong>管理控制台</strong><span>成员、模型提供商、账单等管理功能。</span></div><button class="ghost" id="openConsoleButton" type="button">打开</button></div>
+                <div class="setting-row"><div class="setting-copy"><strong>退出登录</strong><span>清除这台浏览器上保存的登录状态。</span></div><button class="ghost danger" id="logoutButton" type="button"><svg class="icon"><use href="#i-logout"/></svg>退出登录</button></div>
+              </section>
+              <section class="setting-section" data-settings-section="server">
+                <div class="cloud-address"><span class="status-dot" id="cloudDotSettings"></span><div><strong id="cloudLabel">等待检测</strong><small id="cloudDetail">https://work.juggle.im</small></div><button class="ghost" id="healthButton" type="button">重新检测</button></div>
+                <label class="server-field"><span>Server 地址</span><input id="baseUrl" type="url" value="https://work.juggle.im" spellcheck="false" /></label>
+                <div class="metrics" id="cloudMetrics"><div><span>Ready</span><strong>—</strong></div><div><span>CORS</span><strong>—</strong></div><div><span>WSS 路由</span><strong>—</strong></div></div>
+              </section>
+              <section class="setting-section" data-settings-section="diagnostics">
+                <div class="row-actions"><button class="ghost" id="copyReportButton" type="button">复制报告</button><button class="ghost" id="clearLogButton" type="button">清空</button></div>
+                <div class="log" id="log" role="log" aria-live="polite"></div>
+                <p class="muted">登录状态保存在本机浏览器，密码和验证码不会被保存。设备身份指纹请通过独立渠道比对；此页面无法抵御 Cloud 主动投递恶意 JavaScript。</p>
+              </section>
+            </div></div>
           </section>
+        </div>
+
+        <!-- 右侧详情面板 -->
+        <aside class="side-panel" id="sidePanel" aria-label="详情面板">
+          <header class="topbar panel-topbar">
+            <div class="tabs" role="tablist"><button type="button" role="tab" class="tab active" data-panel-tab="todos">待办</button><button type="button" role="tab" class="tab" data-panel-tab="interactions">待处理</button><button type="button" role="tab" class="tab" data-panel-tab="status">状态</button></div>
+            <button class="icon-btn" type="button" id="panelClose" aria-label="关闭面板" data-tip="关闭面板"><svg class="icon"><use href="#i-x"/></svg></button>
+          </header>
+          <div class="panel-body" id="panelBody"></div>
+        </aside>
         </div>
       </section>
     </main>
+
+    <!-- 对话框 -->
+    <div class="modal-layer hidden" id="modalLayer">
+      <form class="modal" id="createSessionForm" role="dialog" aria-modal="true" aria-labelledby="createTitle">
+        <h2 id="createTitle">新建空会话</h2>
+        <label>
+          <span>会话标题</span>
+          <input id="sessionTitleInput" aria-describedby="sessionTitleLimit createSessionGuidance" placeholder="只需标题，提示词稍后单独发送" />
+          <small id="sessionTitleLimit">Maximum 120 Unicode code points. Control characters are not allowed.</small>
+        </label>
+        <p class="mutation-guidance hidden" id="createSessionGuidance" role="status"></p>
+        <div class="modal-actions">
+          <button class="ghost" id="cancelCreateSessionButton" type="button">取消</button>
+          <button class="primary" id="createSessionButton" type="submit" disabled>创建会话</button>
+        </div>
+      </form>
+
+      <form class="modal hidden" id="questionForm" role="dialog" aria-modal="true" aria-labelledby="questionTitle">
+        <h2 id="questionTitle">回答问题</h2>
+        <div id="questionFields"></div>
+        <div class="modal-actions">
+          <button class="ghost" id="questionCancel" type="button">取消</button>
+          <button class="primary" type="submit">提交回答</button>
+        </div>
+      </form>
+
+      <form class="modal hidden" id="renameForm" role="dialog" aria-modal="true" aria-labelledby="renameTitle">
+        <h2 id="renameTitle">重命名对话</h2>
+        <label><span>标题</span><input id="renameInput" maxlength="240" autocomplete="off" /></label>
+        <div class="modal-actions">
+          <button class="ghost" id="renameCancel" type="button">取消</button>
+          <button class="primary" type="submit">保存</button>
+        </div>
+      </form>
+
+      <div class="modal hidden" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <h2 id="confirmTitle">确认</h2>
+        <p id="confirmBody" class="muted"></p>
+        <div class="modal-actions">
+          <button class="ghost" id="confirmCancel" type="button">取消</button>
+          <button class="primary danger" id="confirmOk" type="button">确认</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="popover account-menu hidden" id="accountMenu" role="menu"></div>
+    <div class="popover org-menu hidden" id="orgMenu" role="menu" aria-label="切换组织"></div>
+    <div class="tooltip" id="tooltip" role="tooltip"></div>
+    <div class="popover hidden" id="conversationMenu" role="menu"></div>
     <div class="toast" id="toast" role="status"></div>
     <script type="module" src="/app.js"></script>
   </body>

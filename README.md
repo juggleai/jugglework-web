@@ -1,21 +1,27 @@
-# JuggleWork Webcontroller
+# JuggleWork Web
 
-A zero-dependency, locally hosted web console for diagnosing and validating the
-JuggleWork remote-control path. It can be used to verify:
+The web client for JuggleWork. Its layout and behavior follow
+`jugglework-desktop`: a left icon rail, a sidebar, an inset conversation page,
+and an optional right-hand detail panel, in light and dark themes.
 
-- Connectivity to `https://work.juggle.im` and CORS behavior;
-- Cloud account sign-in and organization selection;
-- Desktop remote-control feature gates;
-- Online and offline presence, heartbeat generations, and capability
-  advertisements for registered Desktop devices;
-- Incremental session updates through stable, scoped control sessions,
-  durable commands, and resumable SSE streams;
-- Remaining gaps and hardening opportunities in the end-to-end control path.
+It has two modes:
+
+- **Workspace (remote Desktop)** controls a registered Desktop. Pick a device,
+  browse its workspaces and sessions, read the live transcript, send prompts,
+  stop a run, answer permission and question prompts inline, and create empty
+  sessions.
+- **AI chat (Cloud)** talks to a model directly through the Cloud quick-chat
+  API (`/v1/chat/*`). No Desktop needs to be online. It supports a conversation
+  list grouped by recency, model selection, streaming answers rendered as
+  Markdown, stop, regenerate the last answer, rename and delete.
+
+The Devices and Settings pages keep the connectivity checks, organization and
+policy gates, remote-control readiness, notification opt-in and the diagnostic
+log from the original diagnostics console.
 
 ## Getting started
 
 ```bash
-cd webcontroller
 npm start
 ```
 
@@ -34,11 +40,15 @@ WEBCONTROLLER_PORT=4180 npm start
 ## Security considerations
 
 - Passwords are used only for the sign-in request and are never stored.
-- The Cloud session token is kept only in the page's JavaScript memory.
+- The Cloud session token is saved in this browser's `localStorage` so a page
+  refresh keeps you signed in. It is stored with the server origin it was issued
+  by, the active organization and a few display fields, and is never sent to any
+  other origin. It is dropped after 7 days, when the server answers 401, or when
+  you sign out (which clears it for every tab). Do not sign in on a shared
+  computer without signing out afterwards.
 - Control-session renewal reuses the current authenticated bearer as proof. It
   does not store the password or ask for it again.
-- Refreshing or closing the page clears the token.
-- Credentials are never stored in `localStorage` or `sessionStorage`.
+- Passwords and SMS codes are never stored.
 - **Copy report** omits session tokens and passwords.
 - Browser notifications are sent only after the user clicks **Enable secure
   notifications** and grants explicit permission. Titles and bodies use fixed,
@@ -91,3 +101,30 @@ versions remain safe because the create action stays disabled until the live
 device explicitly advertises `session.create`; rollout can be halted by
 disabling `sessionMutation` or withholding that advertisement.
 Historical transcript pagination is not implemented yet.
+
+## Quick chat
+
+Quick chat uses the signed-in Cloud account and the active organization.
+Conversations are private to their owner. The client:
+
+- creates a conversation on the first send and names it from the first message;
+- submits each message with one `clientRequestId` that is reused on retry, so a
+  lost response never creates a second message;
+- follows `GET /api/v1/chat/runs/:id/events` and resumes from the last
+  committed sequence after a dropped connection. On `snapshot.required` or an
+  early close it reads the run state and continues;
+- shows only the current branch, so a regenerated answer replaces the old one.
+
+If the server reports quick chat as disabled, the page says so and Desktop
+control keeps working.
+
+## Development
+
+```bash
+npm test                      # unit tests
+node test/stub-cloud.mjs      # local Cloud stub with a fake Desktop and chat API
+```
+
+`test/stub-cloud.mjs` listens on port 4188. Start the web server, set the Server
+address in Settings to `http://127.0.0.1:4188`, and sign in with any account.
+It is for manual and visual checks only.
