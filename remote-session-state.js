@@ -31,6 +31,13 @@ function object(value) { return value !== null && typeof value === "object" && !
 function exact(value, keys) {
   if (!object(value) || Object.keys(value).sort().join("\0") !== [...keys].sort().join("\0")) fail("Malformed remote payload");
 }
+// Like exact(), but tolerates the listed optional keys (Desktop adds fields over time).
+function shaped(value, required, optional = []) {
+  if (!object(value)) fail("Malformed remote payload");
+  const keys = Object.keys(value);
+  const allowed = new Set([...required, ...optional]);
+  if (required.some((key) => !Object.hasOwn(value, key)) || keys.some((key) => !allowed.has(key))) fail("Malformed remote payload");
+}
 function id(value) {
   return typeof value === "string" && value.length > 0 && new TextEncoder().encode(value).length <= 256 &&
     value.trim() === value && !/[\u0000-\u001f\u007f]/.test(value);
@@ -48,12 +55,16 @@ function validatePart(part) {
   } else if (part.type === "tool") {
     exact(part, ["type", "id", "name", "title", "status", "input", "output"]);
     if (!id(part.name) || !nullable(part.title, (value) => typeof value === "string" && value.length <= 500) || !new Set(["pending", "running", "completed", "failed"]).has(part.status)) fail("Malformed tool part");
+  } else if (part.type === "file") {
+    // Attachments travel as bounded data URLs; the controller only shows a chip, never renders the URL.
+    exact(part, ["type", "id", "mime", "filename", "url"]);
+    if (typeof part.mime !== "string" || typeof part.filename !== "string" || typeof part.url !== "string") fail("Malformed message part");
   } else fail("Unknown message part");
 }
 
 function validateMessage(message) {
-  exact(message, ["id", "role", "createdAt", "completedAt", "parts"]);
-  if (!id(message.id) || !new Set(["user", "assistant", "system", "tool"]).has(message.role) || !date(message.createdAt) || !nullable(message.completedAt, date) || !Array.isArray(message.parts) || message.parts.length > 10_000) fail("Malformed message");
+  shaped(message, ["id", "role", "createdAt", "completedAt", "parts"], ["failureMessage"]);
+  if (!id(message.id) || !new Set(["user", "assistant", "system", "tool"]).has(message.role) || !date(message.createdAt) || !nullable(message.completedAt, date) || !Array.isArray(message.parts) || message.parts.length > 10_000 || (Object.hasOwn(message, "failureMessage") && (typeof message.failureMessage !== "string" || !message.failureMessage || message.failureMessage.length > 256))) fail("Malformed message");
   const seen = new Set();
   for (const part of message.parts) {
     validatePart(part);
@@ -107,8 +118,34 @@ function validatePendingOperation(operation) {
   }
 }
 
+function count(value) { return Number.isSafeInteger(value) && value >= 0; }
+
+function validateModelPreference(value) {
+  exact(value, ["revision", "mode", "model", "updatedAt"]);
+  if (!count(value.revision) || !count(value.updatedAt) || !new Set(["auto", "explicit"]).has(value.mode) ||
+      !nullable(value.model, (model) => { exact(model, ["providerID", "modelID"]); return id(model.providerID) && id(model.modelID); })) fail("Malformed model preference");
+}
+
+function validateModelVariants(value) {
+  if (!Array.isArray(value) || value.length > 200) fail("Malformed model variants");
+  for (const entry of value) {
+    exact(entry, ["providerID", "modelID", "variants"]);
+    if (!id(entry.providerID) || !id(entry.modelID) || !Array.isArray(entry.variants) || entry.variants.length < 1 || entry.variants.length > 32 || !entry.variants.every(id) || new Set(entry.variants).size !== entry.variants.length) fail("Malformed model variants");
+  }
+}
+
+function validatePermissionMode(value) {
+  exact(value, ["revision", "requestedMode", "effectiveMode", "profileVersion", "updatedAt"]);
+  if (!count(value.revision) || !count(value.updatedAt) || !Number.isSafeInteger(value.profileVersion) || value.profileVersion <= 0 ||
+      !new Set(["request-approval", "full-access"]).has(value.requestedMode) ||
+      !new Set(["request-approval", "full-access", "full-access-paused", "full-access-suspended"]).has(value.effectiveMode)) fail("Malformed permission mode");
+}
+
 function validateSnapshot(snapshot, scope) {
-  exact(snapshot, ["schemaVersion", "workspace", "session", "messages", "todos", "interactions", "pendingOperations", "capturedAt"]);
+  shaped(snapshot, ["schemaVersion", "workspace", "session", "messages", "todos", "interactions", "pendingOperations", "capturedAt"], ["modelPreference", "modelVariants", "permissionMode"]);
+  if (Object.hasOwn(snapshot, "modelPreference")) validateModelPreference(snapshot.modelPreference);
+  if (Object.hasOwn(snapshot, "modelVariants")) validateModelVariants(snapshot.modelVariants);
+  if (Object.hasOwn(snapshot, "permissionMode")) validatePermissionMode(snapshot.permissionMode);
   exact(snapshot.workspace, ["id", "name"]);
   exact(snapshot.session, ["id", "workspaceId", "title", "status", "createdAt", "updatedAt", "activeRunId"]);
   if (snapshot.schemaVersion !== 1 || snapshot.workspace.id !== scope.workspaceId || typeof snapshot.workspace.name !== "string" || !snapshot.workspace.name.trim() || snapshot.session.id !== scope.sessionId || snapshot.session.workspaceId !== scope.workspaceId || typeof snapshot.session.title !== "string" || !snapshot.session.title.trim() || !SESSION_STATUSES.has(snapshot.session.status) || !date(snapshot.session.createdAt) || !date(snapshot.session.updatedAt) || !nullable(snapshot.session.activeRunId, id) || !date(snapshot.capturedAt)) fail("Malformed or cross-scope snapshot");
@@ -222,6 +259,12 @@ export function applyRemoteSessionEvent(state, envelope, sseId) {
       if (next.activeRun?.runId === data.runId) next.activeRun = TERMINAL_RUN_STATUSES.has(data.status) ? null : { ...next.activeRun, status: data.status };
       effects = [{ type: "run.status", runId: data.runId }]; break;
     }
+    case "session.model.updated":
+      exact(data, ["type", "preference"]); validateModelPreference(data.preference);
+      next.snapshot = { ...next.snapshot, modelPreference: jsonClone(data.preference) }; effects = [{ type: "session.model.updated" }]; break;
+    case "session.permission-mode.updated":
+      exact(data, ["type", "permissionMode"]); validatePermissionMode(data.permissionMode);
+      next.snapshot = { ...next.snapshot, permissionMode: jsonClone(data.permissionMode) }; effects = [{ type: "session.permission-mode.updated" }]; break;
     case "snapshot_required":
       exact(data, ["type", "reason"]); if (!REASONS.has(data.reason)) fail("Malformed snapshot request"); effects = [{ type: "resync", reason: data.reason }]; break;
     case "command.lifecycle":

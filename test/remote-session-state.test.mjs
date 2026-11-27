@@ -150,3 +150,40 @@ test("accepts exact trimmed UTF-8 identifiers and rejects control or byte-oversi
   assert.throws(() => createRemoteSessionState({ ...scope, workspaceId: "a\n" }), /scope/);
   assert.throws(() => createRemoteSessionState({ ...scope, workspaceId: "界".repeat(86) }), /scope/);
 });
+
+const modelPreference = { revision: 2, mode: "explicit", model: { providerID: "p", modelID: "m" }, updatedAt: 1 };
+const permissionMode = { revision: 1, requestedMode: "request-approval", effectiveMode: "request-approval", profileVersion: 1, updatedAt: 1 };
+const richSnapshot = { ...snapshot, modelPreference, modelVariants: [{ providerID: "p", modelID: "m", variants: ["low", "high"] }], permissionMode };
+
+test("accepts the optional snapshot fields the current Desktop sends", () => {
+  const result = installRemoteSnapshot(createRemoteSessionState(scope), richSnapshot);
+  assert.equal(result.state.snapshot.modelPreference.model.modelID, "m");
+  assert.equal(result.state.messages.size, 1);
+});
+
+test("still rejects unknown snapshot keys and malformed optional fields", () => {
+  const fresh = () => createRemoteSessionState(scope);
+  assert.throws(() => installRemoteSnapshot(fresh(), { ...snapshot, surprise: 1 }), RemoteStateError);
+  assert.throws(() => installRemoteSnapshot(fresh(), { ...snapshot, modelPreference: { ...modelPreference, mode: "bogus" } }), RemoteStateError);
+  assert.throws(() => installRemoteSnapshot(fresh(), { ...snapshot, permissionMode: { ...permissionMode, extra: true } }), RemoteStateError);
+  assert.throws(() => installRemoteSnapshot(fresh(), { ...snapshot, modelVariants: [{ providerID: "p", modelID: "m", variants: ["a", "a"] }] }), RemoteStateError);
+});
+
+test("accepts message failureMessage and file parts, rejects bad ones", () => {
+  const filePart = { type: "file", id: "part_f", mime: "image/png", filename: "a.png", url: "data:image/png;base64,AA==" };
+  const failed = { ...message, id: "message_2", failureMessage: "boom", parts: [part, filePart] };
+  const result = installRemoteSnapshot(createRemoteSessionState(scope), { ...snapshot, messages: [message, failed] });
+  assert.equal(result.state.messages.get("message_2").parts[1].filename, "a.png");
+  assert.throws(() => installRemoteSnapshot(createRemoteSessionState(scope), { ...snapshot, messages: [{ ...message, failureMessage: "" }] }), RemoteStateError);
+  assert.throws(() => installRemoteSnapshot(createRemoteSessionState(scope), { ...snapshot, messages: [{ ...message, extra: 1 }] }), RemoteStateError);
+});
+
+test("applies model and permission-mode update events", () => {
+  let state = installRemoteSnapshot(createRemoteSessionState(scope), richSnapshot).state;
+  let result = applyRemoteSessionEvent(state, event(1, 10, { type: "session.model.updated", preference: { ...modelPreference, revision: 3, mode: "auto", model: null } }), "10");
+  assert.equal(result.state.snapshot.modelPreference.revision, 3);
+  assert.equal(result.effects[0].type, "session.model.updated");
+  result = applyRemoteSessionEvent(result.state, event(2, 11, { type: "session.permission-mode.updated", permissionMode: { ...permissionMode, revision: 2, requestedMode: "full-access", effectiveMode: "full-access" } }), "11");
+  assert.equal(result.state.snapshot.permissionMode.effectiveMode, "full-access");
+  assert.throws(() => applyRemoteSessionEvent(result.state, event(3, 12, { type: "session.model.updated", preference: { revision: -1 } }), "12"), RemoteStateError);
+});
