@@ -17,7 +17,8 @@ const ORGS = [
 ];
 let activeOrgId = "o1";
 const DEVICE = { id: "dev-1", displayName: "演示 MacBook", presence: "online", localControlEnabled: true, platform: "macOS", appVersion: "1.2.42", protocolVersion: 1, connectionGeneration: 3,
-  capabilities: { features: ["session.steer"], operations: ["workspace.list", "session.list", "session.snapshot", "session.prompt", "session.abort", "session.create", "interaction.permission.reply"].map((operation) => ({ operation, payloadVersions: [1] })) } };
+  capabilities: { features: ["session.steer", "session.model-selection", "session.permission-mode", "session.prompt-model", "session.prompt-variant"], operations: ["workspace.list", "session.list", "session.snapshot", "session.prompt", "session.abort", "session.create", "session.model.set", "session.permission-mode.set", "interaction.permission.reply"].map((operation) => ({ operation, payloadVersions: operation === "session.prompt" ? [1, 2] : [1] })) } };
+const stubLog = [];
 const controls = new Map();
 const commands = new Map();
 const streams = new Set();
@@ -25,6 +26,7 @@ let evSeq = 0;
 const T = "2026-11-27T10:00:00.000Z";
 const part = (type, text, extra = {}) => ({ type, id: `p${++seq}`, text, ...extra });
 const tool = (name, title, status) => ({ type: "tool", id: `p${++seq}`, name, title, status, input: null, output: null });
+const permissionMode = { revision: 1, requestedMode: "request-approval", effectiveMode: "request-approval", profileVersion: 3, updatedAt: 1796000000000 };
 const remote = {
   workspaces: [{ id: "ws1", name: "jugglework" }, { id: "ws2", name: "jugglechat-server" }],
   sessions: [{ id: "s1", workspaceId: "ws1", title: "Web端", status: "running", updatedAt: new Date().toISOString() }, { id: "s2", workspaceId: "ws1", title: "性能优化", status: "idle", updatedAt: new Date(Date.now() - 86400000).toISOString() }],
@@ -44,9 +46,13 @@ async function desktopCommand(req, res, csId) {
   let result;
   if (b.operation === "workspace.list") result = { workspaces: remote.workspaces };
   else if (b.operation === "session.list") result = { sessions: remote.sessions.filter((x) => x.workspaceId === args.workspaceId) };
-  else if (b.operation === "session.snapshot") result = { schemaVersion: 1, workspace: remote.workspaces.find((w) => w.id === args.workspaceId), session: { id: args.sessionId, workspaceId: args.workspaceId, title: remote.sessions.find((x) => x.id === args.sessionId).title, status: "running", createdAt: T, updatedAt: T, activeRunId: "run1" }, messages: remote.messages, todos: remote.todos, interactions: args.sessionId === "s1" ? remote.interactions : [], pendingOperations: [], capturedAt: T };
+  else if (b.operation === "session.snapshot") result = { schemaVersion: 1, workspace: remote.workspaces.find((w) => w.id === args.workspaceId), session: { id: args.sessionId, workspaceId: args.workspaceId, title: remote.sessions.find((x) => x.id === args.sessionId).title, status: remote.sessions.find((x) => x.id === args.sessionId).status, createdAt: T, updatedAt: T, activeRunId: remote.sessions.find((x) => x.id === args.sessionId).status === "running" ? "run1" : null }, modelPreference: { revision: 1, mode: "explicit", model: { providerID: "p1", modelID: "m1" }, updatedAt: 1796000000000 }, modelVariants: [{ providerID: "p1", modelID: "m1", variants: ["low", "medium", "high"] }], permissionMode: { ...permissionMode }, messages: remote.messages, todos: remote.todos, interactions: args.sessionId === "s1" ? remote.interactions : [], pendingOperations: [], capturedAt: T };
   else if (b.operation === "session.create") { const sid = id("s"); remote.sessions.unshift({ id: sid, workspaceId: args.workspaceId, title: args.title, status: "idle", updatedAt: new Date().toISOString() }); result = { sessionId: sid }; }
-  else if (b.operation === "session.prompt") result = { disposition: "started", runId: "run2", generation: 1 };
+  else if (b.operation === "session.permission-mode.set") {
+    permissionMode.revision += 1; permissionMode.requestedMode = args.requestedMode; permissionMode.effectiveMode = args.requestedMode; permissionMode.updatedAt += 1;
+    stubLog.push({ operation: b.operation, args }); result = { ...permissionMode };
+  }
+  else if (b.operation === "session.prompt") { stubLog.push({ operation: b.operation, payloadVersion: b.payloadVersion, args }); result = { disposition: "started", runId: "run2", generation: 1 }; }
   else result = { status: "ok" };
   const terminal = { id: cid, commandId: cid, controlSessionId: csId, deviceId: DEVICE.id, idempotencyKey: b.idempotencyKey, status: "succeeded", result: { operation: b.operation, result } };
   commands.set(cid, terminal);
@@ -104,8 +110,11 @@ createServer(async (req, res) => {
   if ((cm = p.match(/^\/v1\/desktop-control-sessions\/([^/]+)\/commands$/)) && req.method === "POST") return desktopCommand(req, res, cm[1]);
   if ((cm = p.match(/^\/v1\/desktop-control-sessions\/([^/]+)\/commands\/([^/]+)$/))) { const c = commands.get(cm[2]); return c ? json(res, 200, c) : json(res, 404, { error: "not_found", message: "x" }); }
   if ((cm = p.match(/^\/v1\/desktop-control-sessions\/([^/]+)\/events$/))) return desktopEvents(req, res, cm[1]);
+  if (p === "/v1/plugins") return json(res, 200, { items: [{ id: "pl1", name: "Design Review", description: "审阅设计稿并给出建议", status: "active", memberCount: 3 }, { id: "pl2", name: "Release Notes", description: "", status: "active", memberCount: 2 }] });
+  if (p === "/v1/mcp-connections") return json(res, 200, { connections: [{ id: "c1", name: "GitHub", status: "active", connectedForMe: true, needsReconnect: false }, { id: "c2", name: "Linear", status: "active", connectedForMe: false, needsReconnect: true }, { id: "c3", name: "Notion", status: "active", connectedForMe: false, needsReconnect: false }] });
+  if (p === "/__log") return json(res, 200, stubLog);
   if (p === "/v1/chat/config") return json(res, 200, { schemaVersion: 1, enabled: true, defaultProviderId: "p1", defaultModelId: "m1", limits: { maxInputBytes: 2000, maxOutputTokens: 4096, runTimeoutSeconds: 120 } });
-  if (p === "/v1/chat/models") return json(res, 200, { items: [{ providerId: "p1", providerName: "JuggleRouter", modelId: "m1", modelName: "claude-sonnet-5.5" }, { providerId: "p1", providerName: "JuggleRouter", modelId: "m2", modelName: "gpt-5" }] });
+  if (p === "/v1/chat/models") return json(res, 200, { items: [{ providerId: "p1", providerName: "JuggleRouter", modelId: "m1", modelName: "claude-sonnet-5.5", contextWindow: 200000, variants: ["low", "medium", "high"] }, { providerId: "p1", providerName: "JuggleRouter", modelId: "m2", modelName: "gpt-5", variants: [] }, { providerId: "p2", providerName: "Anthropic", modelId: "m3", modelName: "claude-opus-4", variants: [] }, { providerId: "p2", providerName: "Anthropic", modelId: "m4", modelName: "claude-haiku-4", variants: [] }, { providerId: "p3", providerName: "DeepSeek", modelId: "m5", modelName: "deepseek-v4", variants: [] }] });
   if (p === "/v1/chat/conversations" && req.method === "GET") return json(res, 200, { items: [...conversations.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(conv), nextCursor: "" });
   if (p === "/v1/chat/conversations" && req.method === "POST") {
     const b = await body(req); const c = { id: id("conv"), title: b.title || "新对话", revision: 1, createdAt: now(), updatedAt: now() };

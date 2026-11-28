@@ -5,6 +5,7 @@ import {
   applyChatEvent,
   createSendAttempts,
   describeChatError,
+  plainTitle,
   lastAssistantMessage,
   lastUserMessage,
   messageText,
@@ -14,11 +15,25 @@ import {
 import { followChatRun } from "./quick-chat-stream.js";
 
 const MODEL_STORAGE_KEY = "jugglework.web.chat-model.v1";
+const EFFORT_STORAGE_KEY = "jugglework.web.chat-effort.v1";
+const EFFORT_LABELS = { none: "无", minimal: "极低", low: "低", medium: "中", high: "高", xhigh: "超高", max: "最大", ultra: "极致" };
+
+export function effortLabel(value) {
+  const key = String(value || "").toLowerCase();
+  return EFFORT_LABELS[key] || (key ? key.charAt(0).toUpperCase() + key.slice(1) : "默认");
+}
 const SUGGESTIONS = ["帮我梳理今天的工作重点", "把这段内容改写得更简洁", "解释一下这段代码的作用", "写一封得体的跟进邮件"];
 const MAX_FOLLOW_ROUNDS = 6;
 
 function normalizeMessage(message) {
   return { ...message, parts: Array.isArray(message?.parts) ? message.parts : [] };
+}
+
+function readStoredEfforts(storage) {
+  try {
+    const value = JSON.parse(storage?.getItem(EFFORT_STORAGE_KEY) || "null");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch { return {}; }
 }
 
 function readStoredModel(storage) {
@@ -55,6 +70,7 @@ export function createQuickChat(deps) {
     errors: new Map(),
     abort: null,
     generation: 0,
+    efforts: readStoredEfforts(storage), // `${providerId}/${modelId}` -> chosen variant
   };
   const dirty = new Set();
   let frame = 0;
@@ -81,6 +97,33 @@ export function createQuickChat(deps) {
     if (stored) pickModel(stored.providerId, stored.modelId);
     if (state.modelIndex < 0 && state.config) pickModel(state.config.defaultProviderId, state.config.defaultModelId);
     if (state.modelIndex < 0 && state.models.length) state.modelIndex = 0;
+  }
+
+  function effortKey(model) {
+    return model ? `${model.providerId}/${model.modelId}` : "";
+  }
+
+  function effortOptions() {
+    const variants = currentModel()?.variants;
+    return Array.isArray(variants) ? variants.filter((value) => typeof value === "string" && value) : [];
+  }
+
+  /** The chosen level for the current model, or "" when the model has none or the choice is stale. */
+  function currentEffort() {
+    const options = effortOptions();
+    if (!options.length) return "";
+    const chosen = state.efforts[effortKey(currentModel())];
+    return options.includes(chosen) ? chosen : "";
+  }
+
+  function setEffort(value) {
+    const model = currentModel();
+    if (!model) return;
+    const key = effortKey(model);
+    if (value && effortOptions().includes(value)) state.efforts[key] = value;
+    else delete state.efforts[key];
+    try { storage?.setItem(EFFORT_STORAGE_KEY, JSON.stringify(state.efforts)); } catch { /* preference only */ }
+    emit();
   }
 
   function rememberConversation(view) {
@@ -346,7 +389,7 @@ export function createQuickChat(deps) {
     return request(`/v1/chat/conversations/${encodeURIComponent(conversationId)}/runs`, {
       method: "POST",
       timeout: 20_000,
-      body: { clientRequestId: attempt.clientRequestId, providerId: model?.providerId || "", modelId: model?.modelId || "", ...body },
+      body: { clientRequestId: attempt.clientRequestId, providerId: model?.providerId || "", modelId: model?.modelId || "", ...(currentEffort() ? { reasoningEffort: currentEffort() } : {}), ...body },
     });
   }
 
@@ -373,7 +416,7 @@ export function createQuickChat(deps) {
       const generation = state.generation;
       let response;
       try {
-        response = await admit(conversationId, { operation: "send", parts: [{ type: "text", text: value }] }, conversationId, value);
+        response = await admit(conversationId, { operation: "send", parts: [{ type: "text", text: value }] }, conversationId, `${currentModel()?.modelId || ""}\u0000${currentEffort()}\u0000${value}`);
       } catch (error) {
         settleOnDefinitiveRejection(error);
         if (error?.code === "run_active") void select(conversationId, { force: true });
@@ -413,7 +456,7 @@ export function createQuickChat(deps) {
       const generation = state.generation;
       let response;
       try {
-        response = await admit(conversationId, { operation: "regenerate", userMessageId: user.id }, `${conversationId}:regenerate`, user.id);
+        response = await admit(conversationId, { operation: "regenerate", userMessageId: user.id }, `${conversationId}:regenerate`, `${currentModel()?.modelId || ""}\u0000${currentEffort()}\u0000${user.id}`);
       } catch (error) {
         settleOnDefinitiveRejection(error);
         throw error;
@@ -513,30 +556,52 @@ export function createQuickChat(deps) {
     emit();
   }
 
+  /** Reasoning-effort dropdown. Hidden for models that publish no levels. */
+  function renderEffortSelect(select) {
+    const options = effortOptions();
+    const signature = `${state.status}|${state.modelIndex}|${options.join(",")}|${currentEffort()}|${state.running || state.sending}`;
+    select.classList.toggle("hidden", !options.length);
+    if (select.dataset.signature === signature) return;
+    select.dataset.signature = signature;
+    select.setOptions(
+      [{ value: "", label: "默认", short: "默认" }, ...options.map((value) => ({ value, label: effortLabel(value), short: effortLabel(value) }))],
+      currentEffort(),
+    );
+    select.disabled = state.running || state.sending;
+  }
+
+  /** Model dropdown with provider groups and a search box, like desktop's ModelSelect. */
   function renderModelSelect(select) {
     const signature = `${state.status}|${state.modelIndex}|${state.models.length}|${state.running || state.sending}`;
     if (select.dataset.signature === signature) return;
     select.dataset.signature = signature;
-    clear(select);
     if (!state.models.length) {
-      select.append(h("option", { value: "", text: state.status === "ready" ? "无可用模型" : "加载中…" }));
+      select.dataset.placeholder = state.status === "ready" ? "无可用模型" : "加载中…";
+      select.setOptions([], "");
       select.disabled = true;
       return;
     }
-    const groups = new Map();
-    state.models.forEach((model, index) => {
-      if (!groups.has(model.providerId)) groups.set(model.providerId, h("optgroup", { label: model.providerName || model.providerId }));
-      groups.get(model.providerId).append(h("option", { value: String(index), text: model.modelName || model.modelId }));
-    });
-    select.append(...groups.values());
-    select.value = String(state.modelIndex);
+    // Rows are grouped by provider (desktop's CommandGroup) and show the provider name under the model name.
+    const providerLabel = (model) => model.providerName || model.providerId;
+    const ordered = state.models.map((model, index) => ({ model, index }))
+      .sort((a, b) => providerLabel(a.model).localeCompare(providerLabel(b.model), "zh")
+        || (a.model.modelName || a.model.modelId).localeCompare(b.model.modelName || b.model.modelId, "zh"));
+    select.setOptions(
+      ordered.map(({ model, index }) => ({
+        value: String(index),
+        label: model.modelName || model.modelId,
+        description: model.providerName || model.providerId,
+        group: providerLabel(model),
+      })),
+      String(state.modelIndex),
+    );
     select.disabled = state.running || state.sending;
   }
 
   function topbar() {
     const model = currentModel();
     return {
-      title: state.conversation?.title || (state.selectedId ? "对话" : "新对话"),
+      title: plainTitle(state.conversation?.title) || (state.selectedId ? "对话" : "新对话"),
       meta: model ? `${model.providerName ? `${model.providerName} · ` : ""}${model.modelName || model.modelId}` : "AI 对话",
       busy: state.running || state.sending,
       hasConversation: Boolean(state.conversation),
@@ -560,8 +625,8 @@ export function createQuickChat(deps) {
       for (const item of group.items) {
         const busy = (item.id === state.selectedId && state.running) || (item.activeRunId && item.id !== state.selectedId);
         const row = h("div", { class: `conv-item ${item.id === state.selectedId ? "selected" : ""}`, dataset: { conversationId: item.id } });
-        const open = h("button", { type: "button", class: "conv-row", title: item.title || "新对话" },
-          h("span", { class: "name", text: item.title || "新对话" }),
+        const open = h("button", { type: "button", class: "conv-row", title: plainTitle(item.title) || "新对话" },
+          h("span", { class: "name", text: plainTitle(item.title) || "新对话" }),
           busy ? h("span", { class: "row-trail" }, h("span", { class: "spinner", "aria-label": "正在生成" })) : null);
         open.addEventListener("click", () => { void select(item.id); onPick?.(item); });
         const more = h("button", { type: "button", class: "conv-more", "aria-label": `${item.title || "新对话"} 的更多操作`, "data-tip": "更多操作", "aria-haspopup": "menu" }, icon("more"));
@@ -605,8 +670,8 @@ export function createQuickChat(deps) {
 
   return {
     state,
-    bootstrap, reset, select, newConversation, send, stop, regenerate, rename, remove, setModel, loadMore,
-    renderSidebar, renderThread, renderModelSelect, topbar, canSend, isRunning, limit,
+    bootstrap, reset, select, newConversation, send, stop, regenerate, rename, remove, setModel, setEffort, loadMore,
+    renderSidebar, renderThread, renderModelSelect, renderEffortSelect, effortOptions, currentEffort, currentModel, topbar, canSend, isRunning, limit,
     hasText: () => messageText(lastAssistantMessage(state.messages)).length > 0,
     mountThread(root) { threadRoot = root; },
   };

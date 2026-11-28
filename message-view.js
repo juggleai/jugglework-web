@@ -1,6 +1,7 @@
 import { h, icon } from "./dom-utils.js";
 import { createMarkdownView, renderMarkdown } from "./markdown.js";
 import { highlight, languageFor } from "./highlight.js";
+import { parseDraft } from "./markdown-draft.js";
 
 export function domKey(value) { return encodeURIComponent(value); }
 
@@ -21,16 +22,16 @@ export async function copyText(text) {
 }
 
 function codeBlock(block) {
-  const label = h("span", { class: "code-lang", text: block.lang || "text" });
-  const copy = h("button", { type: "button", class: "code-copy", "aria-label": "复制代码" }, icon("copy"), h("span", { text: "复制" }));
+  const copy = h("button", { type: "button", class: "code-copy", "aria-label": "复制代码", title: "复制代码" }, icon("copy"), h("span", { text: "复制代码" }));
   copy.addEventListener("click", async () => {
     const ok = await copyText(block.text);
     const text = copy.querySelector("span");
+    copy.replaceChild(icon(ok ? "check" : "alert"), copy.querySelector("svg"));
     text.textContent = ok ? "已复制" : "复制失败";
-    window.setTimeout(() => { text.textContent = "复制"; }, 1400);
+    window.setTimeout(() => { copy.replaceChild(icon("copy"), copy.querySelector("svg")); text.textContent = "复制代码"; }, 1400);
   });
   return h("div", { class: "code-block" },
-    h("div", { class: "code-head" }, label, copy),
+    h("div", { class: "code-head" }, copy),
     h("pre", {}, highlightedCode(block)));
 }
 
@@ -88,6 +89,24 @@ export function createPartNode(part) {
 
 const views = new WeakMap();
 
+/** Same shape as desktop's formatMessageTimestamp: time today, "Mon D, time" otherwise. */
+export function formatMessageTime(value, now = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const time = date.toLocaleTimeString("zh-CN", { hour: "numeric", minute: "2-digit", hour12: false });
+  if (date.toDateString() === now.toDateString()) return time;
+  const day = date.toLocaleDateString("zh-CN", { month: "short", day: "numeric", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  return `${day} ${time}`;
+}
+
+function timeNode(message) {
+  const stamp = message.completedAt || message.createdAt;
+  const text = stamp ? formatMessageTime(stamp) : "";
+  if (!text) return null;
+  const date = new Date(stamp);
+  return h("span", { class: "msg-time", title: Number.isNaN(date.getTime()) ? "" : date.toLocaleString("zh-CN"), text });
+}
+
 function textOf(message) {
   return message.parts.filter((part) => part.type === "text").map((part) => part.text).join("\n\n");
 }
@@ -96,12 +115,43 @@ function textOf(message) {
  * options.onRegenerate(message) adds a "重新生成" action; options.status adds a footer note.
  * Returns <article data-message-id>. Parts are individually keyed so streaming updates can replace one node.
  */
+/** User text keeps its line breaks; headings, lists, bold, italic, code and links render like the composer shows them. */
+function userBubble(text) {
+  const bubble = h("div", { class: "bubble" });
+  if (!/[*`]|\]\(|^[ \t]*(?:#{1,3}\s|[-+]\s|\d+[.)])/m.test(text)) { bubble.textContent = text; return bubble; }
+  const list = (type) => h(type === "number" ? "ol" : "ul");
+  let open = null;
+  for (const block of parseDraft(text)) {
+    if (block.type === "bullet" || block.type === "number") {
+      if (!open || open.type !== block.type) { open = { type: block.type, node: list(block.type) }; if (block.type === "number" && block.start > 1) open.node.start = block.start; bubble.append(open.node); }
+      const li = h("li"); appendInlineRuns(li, block.runs); open.node.append(li);
+      continue;
+    }
+    open = null;
+    const node = /^h[123]$/.test(block.type) ? h(block.type) : h("div", { class: "bubble-line" });
+    appendInlineRuns(node, block.runs);
+    bubble.append(node);
+  }
+  return bubble;
+}
+
+function appendInlineRuns(parent, runs) {
+  for (const run of runs) {
+    let node = document.createTextNode(run.text);
+    if (run.code) { const el = document.createElement("code"); el.append(node); node = el; }
+    if (run.italic) { const el = document.createElement("em"); el.append(node); node = el; }
+    if (run.bold) { const el = document.createElement("strong"); el.append(node); node = el; }
+    if (run.href) { const el = document.createElement("a"); el.href = run.href; el.target = "_blank"; el.rel = "noopener noreferrer"; el.className = "composer-rich-link"; el.append(node); node = el; }
+    parent.append(node);
+  }
+}
+
 export function createMessageNode(message, options = {}) {
   const article = h("article", { class: `message message-${message.role}`, dataset: { messageId: domKey(message.id) } });
   if (message.role === "user") {
-    article.append(h("div", { class: "bubble", text: textOf(message) }));
+    article.append(userBubble(textOf(message)));
     const copy = actionButton("copy", "复制", async (button) => flash(button, await copyText(textOf(message))));
-    article.append(h("div", { class: "msg-actions" }, copy));
+    article.append(h("div", { class: "msg-actions" }, timeNode(message), copy));
     return article;
   }
   if (message.role !== "assistant") {
@@ -122,7 +172,7 @@ export function appendAssistantFooter(article, message, options = {}) {
   const streaming = message.status === "streaming" || message.status === "pending";
   article.classList.toggle("is-streaming", streaming);
   if (streaming) {
-    article.append(h("div", { class: "msg-footer" }, h("span", { class: "typing", "aria-label": "正在生成" }, h("i"), h("i"), h("i"))));
+    article.append(h("div", { class: "msg-footer" }, h("div", { class: "live-activity", role: "status", "aria-live": "polite" }, h("span", { class: "live-activity-text", text: "生成回复中..." }))));
     return;
   }
   const notes = [];
@@ -133,7 +183,7 @@ export function appendAssistantFooter(article, message, options = {}) {
   if (hasText) actions.push(actionButton("copy", "复制", async (button) => flash(button, await copyText(textOf(message)))));
   if (options.onRegenerate) actions.push(actionButton("refresh", "重新生成", () => options.onRegenerate(message)));
   if (notes.length) article.append(h("div", { class: "msg-note", text: notes.join(" ") }));
-  if (actions.length) article.append(h("div", { class: "msg-actions" }, actions));
+  if (actions.length) article.append(h("div", { class: "msg-actions" }, actions, timeNode(message)));
 }
 
 function actionButton(iconName, label, onClick) {

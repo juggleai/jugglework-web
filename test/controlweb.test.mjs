@@ -51,6 +51,10 @@ test("serves the diagnostic page with restrictive browser headers", async (conte
   assert.match(page, /id="snapshot"/);
   assert.match(page, /id="chatThread"/);
   assert.match(page, /class="composer"/);
+  assert.match(page, /id="composerPlusButton"/);
+  assert.match(page, /id="composerFileInput"/);
+  assert.match(page, /id="effortSelect"/);
+  assert.match(page, /<div id="promptInput"[^>]*data-placeholder=/);
   assert.match(page, /id="modelSelect"/);
   // diagnostics and policy moved into settings, still present
   assert.match(page, /活动组织/);
@@ -86,7 +90,7 @@ test("serves the DOM-free remote control modules", async (context) => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   context.after(() => server.close());
   const address = server.address();
-  for (const asset of ["sse.js", "remote-session-state.js", "remote-session-stream.js", "control-session-renewal.js", "remote-notifications.js", "remote-e2ee.js", "e2ee-negotiation.js", "remote-e2ee-envelope.js", "session-creation.js", "busy-session-state.js", "workspace-selection.js", "dom-utils.js", "markdown.js", "message-view.js", "chat-state.js", "quick-chat-stream.js", "quick-chat.js", "login-state.js", "session-store.js", "account-model.js", "tooltip.js", "sidebar-flyout.js", "sidebar-resize.js", "highlight.js", "viewport.js", "theme-init.js"]) {
+  for (const asset of ["prompt-attachments.js", "sketch-canvas.js", "composer-status.js", "composer-controls.js", "sse.js", "remote-session-state.js", "remote-session-stream.js", "control-session-renewal.js", "remote-notifications.js", "remote-e2ee.js", "e2ee-negotiation.js", "remote-e2ee-envelope.js", "session-creation.js", "busy-session-state.js", "workspace-selection.js", "dom-utils.js", "markdown.js", "message-view.js", "chat-state.js", "quick-chat-stream.js", "quick-chat.js", "text-attachments.js", "markdown-draft.js", "composer-editor.js", "composer-toolbar.js", "dropdown.js", "login-state.js", "session-store.js", "account-model.js", "tooltip.js", "sidebar-flyout.js", "sidebar-resize.js", "highlight.js", "viewport.js", "theme-init.js"]) {
     const response = await fetch(`http://127.0.0.1:${address.port}/${asset}`);
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type"), /javascript/);

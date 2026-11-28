@@ -1,4 +1,11 @@
 // DOM-free helpers for the Cloud quick-chat surface (/v1/chat/*).
+import { draftPlainText, parseDraft } from "./markdown-draft.js";
+
+/** The server titles a chat with the first characters of the first message, which may carry Markdown markers. */
+export function plainTitle(title) {
+  const text = draftPlainText(parseDraft(String(title ?? ""))).replace(/\s+/g, " ").trim();
+  return text || String(title ?? "").trim();
+}
 
 export const TERMINAL_RUN_EVENTS = new Set(["run.completed", "run.failed", "run.cancelled", "run.interrupted"]);
 export const ACTIVE_RUN_STATUSES = new Set(["queued", "running"]);

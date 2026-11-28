@@ -87,3 +87,11 @@ test("error codes map to readable Chinese text", () => {
   assert.equal(describeChatError(new Error("boom")), "boom");
   assert.ok(describeChatError(null).length > 0);
 });
+
+import { plainTitle } from "../chat-state.js";
+
+test("plainTitle strips Markdown markers from a server-generated title", () => {
+  assert.equal(plainTitle("# 总结\n- 要点一\n- 要点二 **重点** 与 `code`\n请看 [文档](https://a.co)"), "总结 要点一 要点二 重点 与 code 请看 文档");
+  assert.equal(plainTitle("普通标题"), "普通标题");
+  assert.equal(plainTitle(""), "");
+});

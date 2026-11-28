@@ -62,6 +62,16 @@
         <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.400 0 2-1 1.500-2.100-.5-1.100.2-2.400 1.500-2.400H17a4 4 0 0 0 4-4C21 7 17 3 12 3z"/><circle cx="7.500" cy="11" r="1"/><circle cx="10" cy="7.500" r="1"/><circle cx="14.500" cy="7.500" r="1"/></symbol>
         <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.600-7 8-7s8 3 8 7"/></symbol>
         <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9.500 4.300 4.300 0 0 1 17.500 18z"/></symbol>
+        <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m21 12.5-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3"/></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+        <symbol id="i-pen" viewBox="0 0 24 24"><path d="M3 17c2-1 3-5 5-5s2 4 4 4 2-6 4-6 2 3 5 3"/><path d="M3 21h18"/></symbol>
+        <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4-4a2 2 0 0 1 0-3l10-10a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-8 9z"/><path d="M9 11l7 7"/></symbol>
+        <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></symbol>
+        <symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+        <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17.5v.01"/></symbol>
+        <symbol id="i-chevrons" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4M8 15l4 4 4-4"/></symbol>
+        <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
         <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/></symbol>
       </defs>
     </svg>
@@ -217,15 +227,19 @@
             <div class="composer-wrap" id="composerWrap">
               <div class="composer-status hidden" id="pendingOperationStatus" role="status"></div>
               <div class="composer" id="promptPanel">
-                <textarea id="promptInput" rows="1" aria-label="消息" placeholder="描述你的任务…"></textarea>
+                <div class="attachment-strip hidden" id="attachmentStrip" aria-label="已附加的图片"></div>
+                <div id="promptInput" aria-label="消息" data-placeholder="描述你的任务…"></div>
                 <div class="composer-row">
                   <div class="composer-left">
-                    <select class="composer-select hidden" id="modelSelect" aria-label="模型"></select>
-                    <select class="composer-select" id="whenBusySelect" aria-label="会话忙碌时">
-                      <option value="reject">忙碌时拒绝</option>
-                      <option value="steer">Steer 当前运行</option>
-                      <option value="enqueue">本机持久排队</option>
-                    </select>
+                    <div class="composer-plus-wrap hidden" id="composerPlusWrap">
+                      <button class="composer-plus" id="composerPlusButton" type="button" aria-label="添加" aria-haspopup="menu" aria-expanded="false" data-tip="添加"><svg class="icon"><use href="#i-plus"/></svg></button>
+                      <input class="hidden" id="composerFileInput" type="file" multiple tabindex="-1" aria-hidden="true" />
+                    </div>
+                    <button class="hidden" id="accessSelect" data-placeholder="请求审批"></button>
+                    <button class="hidden" id="modelSelect" data-placeholder="模型"></button>
+                    <button class="context-ring hidden" id="contextButton" type="button" aria-label="上下文用量"><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="ring-track" cx="12" cy="12" r="7.48"/><circle class="ring-value" id="contextRing" cx="12" cy="12" r="7.48" pathLength="100" stroke-dasharray="0 100"/></svg></button>
+                    <button class="hidden" id="effortSelect" data-placeholder="默认"></button>
+                    <button id="whenBusySelect" data-placeholder="忙碌时拒绝"></button>
                   </div>
                   <div class="composer-right">
                     <span class="composer-hint" id="composerHint"></span>
@@ -336,6 +350,7 @@
     <div class="popover org-menu hidden" id="orgMenu" role="menu" aria-label="切换组织"></div>
     <div class="tooltip" id="tooltip" role="tooltip"></div>
     <div class="popover hidden" id="conversationMenu" role="menu"></div>
+    <div class="popover composer-plus-menu hidden" id="composerPlusMenu" role="menu" aria-label="添加"></div>
     <div class="toast" id="toast" role="status"></div>
     <script type="module" src="/app.js"></script>
   </body>

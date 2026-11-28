@@ -16,6 +16,14 @@ import { decideWorkspaceActivation } from "./workspace-selection.js";
 import { clear, h, icon, relativeTime } from "./dom-utils.js";
 import { createMessageNode, createPartNode, domKey, upsertPartNode, appendAssistantFooter } from "./message-view.js";
 import { createQuickChat } from "./quick-chat.js";
+import { appendAttachments, checkTextFile, formatTextAttachment, isProbablyText, MAX_TEXT_FILE_BYTES } from "./text-attachments.js";
+import { createComposerEditor } from "./composer-editor.js";
+import { createDropdown } from "./dropdown.js";
+import { mountComposerToolbar } from "./composer-toolbar.js";
+import { addImageAttachment, buildPromptRequest, drawAvailability, removeAttachment } from "./prompt-attachments.js";
+import { openSketchDialog } from "./sketch-canvas.js";
+import { accessOptions, accessTrigger, closeContextPopover, effortRows, openContextPopover, renderContextRing } from "./composer-controls.js";
+import { accessModeView, contextUsage, remoteCurrentModel, remoteEffortOptions } from "./composer-status.js";
 import { installViewportTracking } from "./viewport.js";
 import { createSessionStore, isAuthRejection } from "./session-store.js";
 import { createTooltip } from "./tooltip.js";
@@ -56,6 +64,8 @@ const GATE_LABELS = Object.freeze({
 });
 
 const state = {
+  attachments: [], // images attached to the next remote prompt (sketches), { id, filename, mime, dataUrl, bytes }
+  remoteEffort: "", // reasoning level chosen for the next remote prompt ("" = Desktop default)
   token: null,
   user: null,
   organizations: [],
@@ -109,6 +119,22 @@ const logElement = element("log");
 const gateList = element("gateList");
 const deviceList = element("deviceList");
 const readiness = element("readiness");
+
+// Composer widgets must exist before the first render reads promptInput.value.
+const promptEditor = createComposerEditor(element("promptInput"), {
+  onSubmit: () => { if (!element("sendPromptButton").disabled && !element("sendPromptButton").classList.contains("hidden")) void submitComposer(); },
+});
+mountComposerToolbar(promptEditor);
+createDropdown(element("modelSelect"), { ariaLabel: "更换模型", searchable: true, searchPlaceholder: "搜索提供商和模型...", emptyText: "没有匹配的模型。" });
+createDropdown(element("effortSelect"), { ariaLabel: "思考强度", heading: "思考强度" });
+createDropdown(element("accessSelect"), { ariaLabel: "权限模式", variant: "rich", width: 360, chevron: "chevrons" }).dataset.style = "compact";
+createDropdown(element("whenBusySelect"), { ariaLabel: "会话忙碌时", heading: "会话忙碌时" }).setOptions([
+  { value: "reject", label: "忙碌时拒绝", short: "拒绝", description: "会话正在运行时不发送" },
+  { value: "steer", label: "Steer 当前运行", short: "Steer", description: "把消息送入正在运行的任务" },
+  { value: "enqueue", label: "本机持久排队", short: "排队", description: "等当前任务结束后依次执行" },
+], "reject");
+
+/* ------------------------------------------------------------------ */
 const THEME_KEY = "jugglework.web.theme.v1";
 const shell = element("appShell");
 let sidebarFlyout = null;
@@ -680,6 +706,12 @@ function dropEncryptedControlSession(controlSessionId) {
   }
 }
 
+/** True when the Desktop advertises `operation` at the given payload version. */
+function advertisesPayloadVersion(operation, version, device = selectedDevice()) {
+  return Array.isArray(device?.capabilities?.operations)
+    && device.capabilities.operations.some((entry) => entry?.operation === operation && entry?.payloadVersions?.includes?.(version));
+}
+
 function advertisedOperations(device = selectedDevice()) {
   return Array.isArray(device?.capabilities?.operations)
     ? device.capabilities.operations.flatMap((entry) => typeof entry?.operation === "string" && entry?.payloadVersions?.includes?.(1) ? [entry.operation] : [])
@@ -699,6 +731,8 @@ function resetRemoteBrowser() {
   state.selectedWorkspaceId = null;
   state.selectedSessionId = null;
   state.snapshot = null;
+  state.remoteEffort = "";
+  state.attachments = [];
   state.remoteModel = null;
   state.remoteEventBuffer = [];
   state.remoteRecovery = null;
@@ -760,13 +794,13 @@ async function decryptCommandTerminal(controlSession, operation, terminal) {
   });
 }
 
-async function executeRemoteCommand(controlSession, operation, argumentsValue, generation, idempotencyKey = crypto.randomUUID(), onCommand = null) {
+async function executeRemoteCommand(controlSession, operation, argumentsValue, generation, idempotencyKey = crypto.randomUUID(), onCommand = null, payloadVersion = 1) {
   let created;
   try {
     const encryption = state.encryptedSessions.get(controlSession.id);
     const workspaceId = typeof argumentsValue.workspaceId === "string" ? argumentsValue.workspaceId : null;
     const sessionId = typeof argumentsValue.sessionId === "string" ? argumentsValue.sessionId : null;
-    const plaintextRequest = { operation, payloadVersion: 1, arguments: argumentsValue };
+    const plaintextRequest = { operation, payloadVersion, arguments: argumentsValue };
     let encryptedPayload = null;
     let payloadHash = null;
     if (encryption) {
@@ -788,10 +822,10 @@ async function executeRemoteCommand(controlSession, operation, argumentsValue, g
     created = await request(`/v1/desktop-control-sessions/${encodeURIComponent(controlSession.id)}/commands`, {
       method: "POST",
       body: encryption ? {
-        schemaVersion: 1, operation, payloadVersion: 1, idempotencyKey,
+        schemaVersion: 1, operation, payloadVersion, idempotencyKey,
         payloadEncryption: { mode: "e2ee-v1", desktopKeyId: encryption.desktopKeyId, controllerKeyId: encryption.controllerKeyId },
         routing: { workspaceId, sessionId, payloadHash }, encryptedPayload,
-      } : { schemaVersion: 1, operation, payloadVersion: 1, arguments: argumentsValue, idempotencyKey },
+      } : { schemaVersion: 1, operation, payloadVersion, arguments: argumentsValue, idempotencyKey },
     });
   } catch (error) {
     const definitiveClientRejection = Number.isSafeInteger(error?.status) && error.status >= 400 && error.status < 500 &&
@@ -896,7 +930,7 @@ function applyRenewalEvent(event) {
   return result;
 }
 
-async function runRemoteOperation(operation, argumentsValue, scope, { selected = false, withCommand = false, idempotencyKey, onCommand, resume = null } = {}) {
+async function runRemoteOperation(operation, argumentsValue, scope, { selected = false, withCommand = false, idempotencyKey, onCommand, resume = null, payloadVersion = 1 } = {}) {
   if (state.controlBusy) throw new Error("已有远程读取正在进行");
   const device = selectedDevice();
   const ops = advertisedOperations(device);
@@ -911,7 +945,7 @@ async function runRemoteOperation(operation, argumentsValue, scope, { selected =
     if (!session || generation !== state.controlGeneration) throw new Error("操作已取消");
     const completed = resume
       ? await resumeRemoteCommand(operation, resume.controlSessionId, resume.commandId, generation)
-      : await executeRemoteCommand(session, operation, argumentsValue, generation, idempotencyKey, onCommand);
+      : await executeRemoteCommand(session, operation, argumentsValue, generation, idempotencyKey, onCommand, payloadVersion);
     return withCommand ? completed : completed.result;
   } catch (error) {
     if (selected && isMutationOperation(operation)) {
@@ -1130,6 +1164,51 @@ function retrySessionLoad() {
   void selectRemoteSession(sessionId);
 }
 
+/**
+ * Reasoning effort travels with the prompt as `variant`, which the protocol only accepts together with an explicit
+ * `model` and only when the run is not queued or steered. Both are sent when the user chose a level.
+ */
+function remotePromptModelOptions(whenBusy) {
+  if (!state.remoteEffort || whenBusy !== "reject") return {};
+  const features = selectedDevice()?.capabilities?.features || [];
+  const model = remoteCurrentModel(state.snapshot);
+  if (!model || !features.includes("session.prompt-model") || !features.includes("session.prompt-variant")) return {};
+  if (!remoteEffortOptions(state.snapshot, model).includes(state.remoteEffort)) return {};
+  return { model: { providerID: model.providerID, modelID: model.modelID }, variant: state.remoteEffort };
+}
+
+/** Switches the session's access mode. Full access needs the same risk acknowledgement desktop asks for. */
+async function changeAccessMode(requested) {
+  const workspaceId = state.selectedWorkspaceId;
+  const sessionId = state.selectedSessionId;
+  const mode = state.snapshot?.permissionMode;
+  if (!workspaceId || !sessionId || !mode || requested === mode.requestedMode) return;
+  if (remoteMutationsUnsafe()) { toast("连接状态变化中，请稍后再试"); renderComposer(); return; }
+  if (requested === "full-access") {
+    const ok = await confirmDialog({
+      title: "开启完全访问？",
+      body: "完全访问会自动批准当前会话及其子任务的运行时权限请求。文件读取和修改、Shell 命令、网络与已连接服务的操作都将无需逐条确认；子任务继承此模式。系统权限、组织策略、只读限制与已禁用工具仍然有效。请确认你信任正在执行的任务。",
+      action: "开启完全访问",
+    });
+    if (!ok) { element("accessSelect").dataset.signature = ""; renderComposer(); return; }
+  }
+  try {
+    const result = await runRemoteOperation("session.permission-mode.set", {
+      workspaceId, sessionId, expectedRevision: mode.revision, requestedMode: requested,
+      acknowledgedProfileVersion: requested === "full-access" ? mode.profileVersion : null,
+    }, { workspaceId, sessionId }, { selected: true });
+    if (state.snapshot) state.snapshot = { ...state.snapshot, permissionMode: { ...mode, ...result } };
+    toast(requested === "full-access" ? "已开启完全访问" : "已切换为请求审批");
+  } catch (error) {
+    toast(error?.code === "forbidden" ? "完全访问已被你的组织停用" : "权限模式更新失败");
+    log("error", "权限模式更新失败", { code: error?.code, message: error?.message });
+    await requestSelectedRecovery("permission_mode_failed", state.controlGeneration).catch(() => undefined);
+  } finally {
+    element("accessSelect").dataset.signature = "";
+    renderComposer();
+  }
+}
+
 async function sendRemotePrompt() {
   const workspaceId = state.selectedWorkspaceId;
   const sessionId = state.selectedSessionId;
@@ -1141,7 +1220,17 @@ async function sendRemotePrompt() {
     toast("Desktop 未独立声明该运行中会话能力");
     return;
   }
-  if (!validRemotePrompt(prompt)) {
+  const attachments = state.attachments;
+  if (attachments.length) {
+    // Images need the v2 prompt shape. Re-check the gate at send time: the session may have become busy or encrypted.
+    const gate = drawAvailability({
+      nav: "remote", hasSession: true, supportsV2: advertisesPayloadVersion("session.prompt", 2),
+      encrypted: Boolean(state.controlSession && state.encryptedSessions.get(state.controlSession.id)), busy: false,
+    });
+    if (!gate.enabled) { toast(gate.reason); return; }
+    if (whenBusy !== "reject") { toast("带图片的消息暂不支持排队或插话，请把“忙碌时”设为拒绝"); return; }
+    if (prompt && new TextEncoder().encode(prompt).byteLength > 200000) { toast("文字不能超过 200,000 UTF-8 字节"); return; }
+  } else if (!validRemotePrompt(prompt)) {
     toast("Prompt 必须为非空且不超过 200,000 UTF-8 字节");
     return;
   }
@@ -1155,7 +1244,9 @@ async function sendRemotePrompt() {
   let controlSessionId = submission.resume?.controlSessionId || state.controlSession?.id;
   if (submission.attempt) state.pendingEnqueues.beginAttempt(submission.attempt);
   try {
-    const result = await runRemoteOperation("session.prompt", { workspaceId, sessionId, prompt, whenBusy }, { workspaceId, sessionId }, {
+    const built = buildPromptRequest({ workspaceId, sessionId, text: prompt, whenBusy, attachments, extra: remotePromptModelOptions(whenBusy) });
+    const result = await runRemoteOperation("session.prompt", built.arguments, { workspaceId, sessionId }, {
+      payloadVersion: built.payloadVersion,
       selected: true,
       withCommand: true,
       idempotencyKey,
@@ -1178,6 +1269,7 @@ async function sendRemotePrompt() {
       state.pendingEnqueues.add({ id: admitted.pendingOperationId, mode: whenBusy, position: admitted.position, status: "pending" });
     }
     element("promptInput").value = "";
+    state.attachments = [];
     log("success", "Prompt 已提交", { disposition: result.result?.disposition || "recovered", pendingOperationId: result.result?.pendingOperationId || null });
     toast(result.result?.disposition === "enqueued" ? "Prompt 已在 Desktop 本机持久排队" : "Prompt 已提交到 Desktop");
   } catch (error) {
@@ -1642,12 +1734,15 @@ function renderComposer() {
   if (!visible) element("jumpLatest").classList.add("hidden");
   const input = element("promptInput");
   element("modelSelect").classList.toggle("hidden", !chat);
+  element("composerPlusWrap").classList.toggle("hidden", !(chat || state.selectedSessionId));
   element("whenBusySelect").classList.toggle("hidden", chat);
   const sendButton = element("sendPromptButton");
   const stopButton = element("stopButton");
   const hint = element("composerHint");
   if (chat) {
     quickChat.renderModelSelect(element("modelSelect"));
+    quickChat.renderEffortSelect(element("effortSelect"));
+    element("accessSelect").classList.add("hidden");
     const text = input.value.trim();
     const max = quickChat.limit();
     const bytes = new TextEncoder().encode(text).byteLength;
@@ -1656,12 +1751,16 @@ function renderComposer() {
     hint.classList.toggle("over", over);
     input.disabled = quickChat.state.status === "disabled" || quickChat.state.status === "error";
     input.placeholder = quickChat.state.status === "disabled" ? "快速对话未启用" : "有问题，尽管问…";
+    element("composerPlusButton").disabled = input.disabled || quickChat.isRunning();
+    renderAttachments();
     const running = quickChat.state.running;
     stopButton.classList.toggle("hidden", !running);
     sendButton.classList.toggle("hidden", running);
     stopButton.disabled = quickChat.state.stopping;
     sendButton.disabled = !quickChat.canSend(text);
     element("pendingOperationStatus").classList.add("hidden");
+    const model = quickChat.currentModel();
+    renderContext(quickChat.state.messages, model?.contextWindow || 0, input.value);
   } else {
     hint.textContent = "";
     hint.classList.remove("over");
@@ -1669,15 +1768,59 @@ function renderComposer() {
     input.placeholder = state.selectedSessionId ? "描述你的任务…" : "选择一个会话后开始";
     const aborting = Boolean(state.activeRunId) && advertisedOperations().includes("session.abort");
     stopButton.classList.toggle("hidden", !aborting);
-    sendButton.classList.toggle("hidden", aborting && !input.value.trim());
+    sendButton.classList.toggle("hidden", aborting && !input.value.trim() && !state.attachments.length);
     stopButton.disabled = !aborting || remoteMutationsUnsafe();
+    element("composerPlusButton").disabled = !state.selectedSessionId;
+    sendButton.disabled = remoteMutationsUnsafe() || !state.selectedSessionId || !(input.value.trim() || state.attachments.length) || !advertisedOperations().includes("session.prompt");
+    renderAttachments();
+    renderRemoteControls();
   }
   autosize(input);
 }
 
+/** Context ring: shown whenever a conversation is open. The limit is only known for quick chat models. */
+function renderContext(messages, limit, draft) {
+  const button = element("contextButton");
+  const show = Boolean(messages?.length) || Boolean(draft?.trim());
+  button.classList.toggle("hidden", !show);
+  if (show) renderContextRing(button, contextUsage(messages, limit, draft));
+}
+
+/**
+ * Remote task controls, driven by the session snapshot: access mode (session.permission-mode.set), reasoning
+ * effort for the current model and the context ring. A control that the Desktop did not advertise stays hidden.
+ */
+function renderRemoteControls() {
+  const snapshot = state.snapshot;
+  const features = selectedDevice()?.capabilities?.features || [];
+  const ops = advertisedOperations();
+  const access = element("accessSelect");
+  const trigger = snapshot && ops.includes("session.permission-mode.set") && features.includes("session.permission-mode") ? accessTrigger(snapshot.permissionMode) : null;
+  access.classList.toggle("hidden", !trigger);
+  if (trigger) {
+    const signature = `${trigger.value}|${snapshot.permissionMode.effectiveMode}|${remoteMutationsUnsafe()}`;
+    if (access.dataset.signature !== signature) {
+      access.dataset.signature = signature;
+      access.setOptions(accessOptions(snapshot.permissionMode).map((row) => ({ ...row, ...(row.value === trigger.value ? { short: trigger.short, leadIcon: trigger.leadIcon, tone: trigger.tone } : {}) })), trigger.value);
+    }
+    access.disabled = remoteMutationsUnsafe();
+  }
+  const levels = snapshot && features.includes("session.prompt-variant") ? remoteEffortOptions(snapshot, remoteCurrentModel(snapshot)) : [];
+  const effort = element("effortSelect");
+  effort.classList.toggle("hidden", !levels.length);
+  if (levels.length) {
+    const key = `${levels.join(",")}|${state.remoteEffort || ""}`;
+    if (effort.dataset.signature !== key) {
+      effort.dataset.signature = key;
+      effort.setOptions(effortRows(levels), levels.includes(state.remoteEffort) ? state.remoteEffort : "");
+    }
+  }
+  renderContext(snapshot?.messages || [], 0, element("promptInput").value);
+}
+
 function autosize(input) {
   input.style.setProperty("height", "auto");
-  input.style.setProperty("height", `${Math.min(220, input.scrollHeight)}px`);
+  input.style.setProperty("height", `${Math.min(280, input.scrollHeight)}px`);
 }
 
 function remoteMutationsUnsafe() {
@@ -1699,7 +1842,7 @@ function renderRemoteBrowser() {
   const prompt = element("promptInput")?.value.trim() || "";
   if (state.nav === "remote") {
     const sendButton = element("sendPromptButton");
-    if (sendButton) sendButton.disabled = unsafe || !state.selectedSessionId || !prompt || !operations.includes("session.prompt");
+    if (sendButton) sendButton.disabled = unsafe || !state.selectedSessionId || !(prompt || state.attachments.length) || !operations.includes("session.prompt");
   }
 
   const pendingStatus = element("pendingOperationStatus");
@@ -1880,6 +2023,7 @@ function renderSnapshot() {
   renderInteractions();
   renderTopbar();
   renderPanel();
+  renderComposer();
   scrollToLatest(true);
 }
 
@@ -2016,6 +2160,7 @@ function applyRenderEffects(effects) {
     } else if (effect.type === "todos.replace") renderPanel();
     else if (effect.type.startsWith("interaction.")) renderInteractions();
     else if (effect.type === "session.status" || effect.type === "run.status") { renderSessionSummary(); renderRemoteBrowser(); }
+    else if (effect.type === "session.model.updated" || effect.type === "session.permission-mode.updated") renderComposer();
   }
   if (stick && state.autoFollow) scrollToLatest();
 }
@@ -2162,6 +2307,11 @@ function askQuestions(interaction) {
 }
 
 function closePopovers() {
+  const plusMenu = element("composerPlusMenu");
+  if (!plusMenu.classList.contains("hidden")) {
+    plusMenu.classList.add("hidden");
+    element("composerPlusButton").setAttribute("aria-expanded", "false");
+  }
   element("devicePopover").classList.add("hidden");
   element("accountMenu").classList.add("hidden");
   element("orgMenu").classList.add("hidden");
@@ -2191,11 +2341,165 @@ function openConversationMenu(item, anchor) {
   const width = 160;
   menu.style.setProperty("left", `${Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8))}px`);
   menu.style.setProperty("top", `${Math.min(box.bottom + 4, window.innerHeight - 100)}px`);
-  menu.style.setProperty("min-width", `${width}px`);
   menu.classList.remove("hidden");
   menu._opener = anchor;
   anchor.setAttribute("aria-expanded", "true");
   rename.focus();
+}
+
+/** "+" menu of the quick-chat composer. The Cloud chat API takes one text part, so only text-like files are offered. */
+/** Plugins and MCP connections shown in the "+" menu. Loaded each time the menu opens; failures leave the group empty. */
+const plusCatalog = { status: "idle", plugins: [], connections: [], token: 0 };
+
+function mcpConnectionStatus(connection) {
+  if (connection.status === "disabled") return { label: "已停用", tone: "muted", ready: false };
+  if (connection.needsReconnect) return { label: "需要重新授权", tone: "warn", ready: false };
+  if (connection.connectedForMe || connection.connected) return { label: "已连接", tone: "ok", ready: true };
+  return { label: "未连接", tone: "warn", ready: false };
+}
+
+async function loadPlusCatalog() {
+  const token = ++plusCatalog.token;
+  plusCatalog.status = "loading";
+  const [plugins, connections] = await Promise.allSettled([request("/v1/plugins"), request("/v1/mcp-connections")]);
+  if (token !== plusCatalog.token) return;
+  plusCatalog.plugins = plugins.status === "fulfilled" && Array.isArray(plugins.value?.items) ? plugins.value.items.filter((item) => item.status === "active" || !item.status) : [];
+  plusCatalog.connections = connections.status === "fulfilled" && Array.isArray(connections.value?.connections) ? connections.value.connections : [];
+  plusCatalog.status = "ready";
+}
+
+/** Menu groups in desktop's order: 添加 / 插件 / MCP. Entries without a web counterpart are not listed. */
+function plusMenuGroups() {
+  const loading = plusCatalog.status === "loading";
+  const chat = state.nav === "chat";
+  const unsupported = chat ? "快速对话暂不支持调用，请在远程会话中使用" : "暂不支持在这里选择，请在 Desktop 中使用";
+  const draw = drawAvailability({
+    nav: state.nav,
+    hasSession: Boolean(state.selectedSessionId),
+    supportsV2: advertisesPayloadVersion("session.prompt", 2),
+    encrypted: Boolean(state.controlSession && state.encryptedSessions.get(state.controlSession.id)),
+    busy: Boolean(state.activeRunId),
+  });
+  const add = [];
+  // Text files are inlined into the draft, which only quick chat's single text message can carry.
+  if (chat) add.push({ id: "file", iconName: "paperclip", label: "文件", description: "将文本文件附加到当前消息", run: () => element("composerFileInput").click() });
+  add.push(
+    { id: "draw", iconName: "pen", label: "绘图", description: "绘制并附加图像", disabled: !draw.enabled, hint: draw.reason, run: () => void attachSketch() },
+    { id: "web-search", iconName: "globe", label: "网页搜索", description: "查找实时新闻和信息", disabled: true, badge: { label: "暂不支持", tone: "muted" }, hint: "网页搜索暂不支持，等后端提供联网能力后开放" },
+  );
+  return [
+    { id: "add", label: "添加", entries: add },
+    { id: "plugins", label: "插件", empty: loading ? "正在加载插件…" : "当前组织没有可用插件", entries: plusCatalog.plugins.map((plugin) => ({
+      id: `plugin:${plugin.id}`, iconName: "puzzle", label: plugin.name, description: plugin.description || `${plugin.memberCount || 0} 个组件`, disabled: true, hint: unsupported,
+    })) },
+    { id: "mcp", label: "MCP", empty: loading ? "正在加载 MCP 服务…" : "没有可用的已连接 MCP 服务", entries: plusCatalog.connections.map((connection) => {
+      const status = mcpConnectionStatus(connection);
+      return { id: `mcp:${connection.id}`, iconName: "plug", label: connection.name, description: "", badge: status, disabled: true, hint: status.ready ? unsupported : status.label };
+    }) },
+  ];
+}
+
+function renderPlusMenu() {
+  const menu = element("composerPlusMenu");
+  const focusedId = menu.querySelector("button:focus")?.dataset.entry;
+  clear(menu);
+  const buttons = [];
+  plusMenuGroups().forEach((group, index) => {
+    const section = h("section", { class: index ? "menu-section" : "" }, h("div", { class: "menu-heading", text: group.label }));
+    for (const entry of group.entries) {
+      const row = h("button", { type: "button", role: "menuitem", disabled: Boolean(entry.disabled), title: entry.hint || entry.description || "", dataset: { entry: entry.id } },
+        h("span", { class: "item-icon" }, icon(entry.iconName)),
+        h("span", { class: "item-copy" }, h("strong", { text: entry.label }), entry.description ? h("span", { text: entry.description }) : null),
+        entry.badge ? h("span", { class: `item-badge tone-${entry.badge.tone}`, text: entry.badge.label }) : null);
+      if (!entry.disabled) row.addEventListener("click", () => { closePopovers(); entry.run(); });
+      section.append(row);
+      buttons.push(row);
+    }
+    if (!group.entries.length) section.append(h("div", { class: "menu-empty", text: group.empty }));
+    menu.append(section);
+  });
+  const restore = focusedId && buttons.find((button) => button.dataset.entry === focusedId && !button.disabled);
+  return restore || buttons.find((button) => !button.disabled) || null;
+}
+
+function positionPlusMenu() {
+  const menu = element("composerPlusMenu");
+  // Desktop anchors this popup to the full composer width, 8px above it.
+  const box = element("promptPanel").getBoundingClientRect();
+  const width = Math.min(box.width + 2, window.innerWidth - 16);
+  menu.style.setProperty("width", `${width}px`);
+  menu.style.setProperty("left", `${Math.max(8, Math.min(box.left - 1, window.innerWidth - width - 8))}px`);
+  menu.style.setProperty("top", `${Math.max(8, box.top - menu.offsetHeight - 8)}px`);
+}
+
+function openComposerPlusMenu() {
+  const menu = element("composerPlusMenu");
+  const anchor = element("composerPlusButton");
+  if (!menu.classList.contains("hidden")) { closePopovers(); return; }
+  closePopovers();
+  menu.classList.remove("hidden");
+  const first = renderPlusMenu();
+  positionPlusMenu();
+  anchor.setAttribute("aria-expanded", "true");
+  first?.focus();
+  void loadPlusCatalog().then(() => {
+    if (menu.classList.contains("hidden")) return;
+    const next = renderPlusMenu();
+    positionPlusMenu();
+    if (!menu.contains(document.activeElement)) next?.focus();
+  });
+}
+
+/** Opens the sketch canvas and keeps the drawing as an attachment for the next remote prompt. */
+async function attachSketch() {
+  const drawing = await openSketchDialog();
+  if (!drawing) return;
+  const result = addImageAttachment(state.attachments, { dataUrl: drawing.dataUrl, id: crypto.randomUUID() });
+  if (result.error) { toast(result.error); return; }
+  state.attachments = result.attachments;
+  renderComposer();
+  element("promptInput").focus();
+}
+
+/** Thumbnail strip above the input, one chip per attached image with a remove button. */
+function renderAttachments() {
+  const strip = element("attachmentStrip");
+  const items = state.nav === "remote" ? state.attachments : [];
+  strip.classList.toggle("hidden", !items.length);
+  const signature = items.map((item) => item.id).join(",");
+  if (strip.dataset.signature === signature) return;
+  strip.dataset.signature = signature;
+  clear(strip);
+  for (const item of items) {
+    const remove = h("button", { type: "button", class: "attachment-remove", "aria-label": `移除 ${item.filename}`, title: "移除" }, icon("x"));
+    remove.addEventListener("click", () => { state.attachments = removeAttachment(state.attachments, item.id); renderComposer(); });
+    strip.append(h("div", { class: "attachment-chip", title: `${item.filename} · ${Math.max(1, Math.round(item.bytes / 1024))} KB` },
+      h("img", { src: item.dataUrl, alt: item.filename }), remove));
+  }
+}
+
+async function addTextFiles(fileList) {
+  const input = element("promptInput");
+  const max = quickChat.limit();
+  const blocks = [];
+  for (const file of Array.from(fileList || [])) {
+    const problem = checkTextFile(file, MAX_TEXT_FILE_BYTES);
+    if (problem) { toast(problem); continue; }
+    let content;
+    try { content = await file.text(); } catch { toast(`无法读取“${file.name}”`); continue; }
+    if (!isProbablyText(content)) { toast(`“${file.name}”不是有效的文本文件`); continue; }
+    blocks.push(formatTextAttachment(file.name, content));
+  }
+  if (!blocks.length) return;
+  const next = appendAttachments(input.value, blocks);
+  if (max > 0 && new TextEncoder().encode(next.trim()).byteLength > max) {
+    toast(`内容超出 ${Math.ceil(max / 1024)} KB 的单条消息上限，请减少文件`);
+    return;
+  }
+  input.value = next;
+  renderComposer();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 function toggleDevicePopover() {
@@ -2512,7 +2816,6 @@ function report() {
   }, null, 2);
 }
 
-/* ------------------------------------------------------------------ */
 /* quick chat wiring                                                  */
 /* ------------------------------------------------------------------ */
 
@@ -2608,7 +2911,7 @@ function wireEvents() {
   MOBILE_QUERY.addEventListener("change", () => setSidebar(!MOBILE_QUERY.matches));
   element("accountButton").addEventListener("click", (event) => { event.stopPropagation(); toggleAccountMenu(); });
   element("devicePill").addEventListener("click", (event) => { event.stopPropagation(); toggleDevicePopover(); });
-  document.addEventListener("click", (event) => { if (!event.target.closest?.(".popover") && !event.target.closest?.(".conv-more")) closePopovers(); });
+  document.addEventListener("click", (event) => { if (!event.target.closest?.(".popover") && !event.target.closest?.(".conv-more") && !event.target.closest?.(".composer-plus")) closePopovers(); });
   element("conversationMenu").addEventListener("keydown", (event) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
@@ -2637,18 +2940,29 @@ function wireEvents() {
   }, { passive: true });
   element("jumpLatest").addEventListener("click", () => { state.autoFollow = true; scrollToLatest(true); });
 
+  // Composer: Markdown-aware editor, three dropdowns and the selection toolbar (shared by chat and tasks).
   element("promptInput").addEventListener("input", () => { renderRemoteBrowserLight(); });
-  element("promptInput").addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-    event.preventDefault();
-    if (!element("sendPromptButton").disabled && !element("sendPromptButton").classList.contains("hidden")) void submitComposer();
-  });
   element("sendPromptButton").addEventListener("click", () => void submitComposer());
   element("stopButton").addEventListener("click", () => {
     if (state.nav === "chat") void quickChat.stop();
     else if (state.activeRunId) void abortRemoteRun();
   });
   element("modelSelect").addEventListener("change", (event) => quickChat.setModel(Number(event.target.value)));
+  element("effortSelect").addEventListener("change", (event) => {
+    if (state.nav === "chat") quickChat.setEffort(event.target.value);
+    else { state.remoteEffort = event.target.value; renderComposer(); }
+  });
+  element("accessSelect").addEventListener("change", (event) => void changeAccessMode(event.target.value));
+  element("contextButton").addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (document.getElementById("contextPopover")) closeContextPopover(); else openContextPopover(element("contextButton"));
+  });
+  element("composerPlusButton").addEventListener("click", (event) => { event.stopPropagation(); openComposerPlusMenu(); });
+  element("composerFileInput").addEventListener("change", (event) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    void addTextFiles(files);
+  });
   element("renameButton").addEventListener("click", () => void quickChat.rename(quickChat.state.selectedId));
   element("deleteButton").addEventListener("click", () => void quickChat.remove(quickChat.state.selectedId));
 
@@ -2691,7 +3005,8 @@ function renderRemoteBrowserLight() {
   renderComposer();
   if (state.nav === "remote") {
     const operations = advertisedOperations();
-    element("sendPromptButton").disabled = remoteMutationsUnsafe() || !state.selectedSessionId || !element("promptInput").value.trim() || !operations.includes("session.prompt");
+    const hasContent = Boolean(element("promptInput").value.trim()) || state.attachments.length > 0;
+    element("sendPromptButton").disabled = remoteMutationsUnsafe() || !state.selectedSessionId || !hasContent || !operations.includes("session.prompt");
   }
 }
 
