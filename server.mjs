@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { applyServerOrigin, loadWebConfig } from "./web-config.js";
+
 const root = path.dirname(fileURLToPath(import.meta.url));
 const host = process.env.WEBCONTROLLER_HOST?.trim() || "127.0.0.1";
 const requestedPort = Number(process.env.WEBCONTROLLER_PORT || 4177);
@@ -56,7 +58,7 @@ const files = new Map([
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
 ]);
 
-export function createWebControllerServer() {
+export function createWebControllerServer({ config = loadWebConfig(process.env, root) } = {}) {
   return createServer(async (request, response) => {
     const pathname = new URL(request.url || "/", "http://localhost").pathname;
     if (pathname === "/health") {
@@ -76,7 +78,8 @@ export function createWebControllerServer() {
     }
 
     try {
-      const body = await readFile(path.join(root, asset[0]));
+      let body = await readFile(path.join(root, asset[0]));
+      if (asset[0] === "index.html") body = Buffer.from(applyServerOrigin(body.toString("utf8"), config.serverOrigin));
       response.writeHead(200, {
         "content-type": asset[1],
         "cache-control": "no-store",
