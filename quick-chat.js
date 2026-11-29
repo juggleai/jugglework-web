@@ -71,6 +71,7 @@ export function createQuickChat(deps) {
     abort: null,
     generation: 0,
     efforts: readStoredEfforts(storage), // `${providerId}/${modelId}` -> chosen variant
+    webSearch: false, // per-message choice: applies to the next send only
   };
   const dirty = new Set();
   let frame = 0;
@@ -114,6 +115,21 @@ export function createQuickChat(deps) {
     if (!options.length) return "";
     const chosen = state.efforts[effortKey(currentModel())];
     return options.includes(chosen) ? chosen : "";
+  }
+
+  /** True when this organization has web search on and the server accepts it. */
+  function webSearchAvailable() {
+    return state.config?.webSearch?.available === true;
+  }
+
+  /** The toggle is off unless search is available, so a stale "on" can never reach the server. */
+  function webSearchOn() {
+    return state.webSearch && webSearchAvailable();
+  }
+
+  function setWebSearch(value) {
+    state.webSearch = Boolean(value) && webSearchAvailable();
+    emit();
   }
 
   function setEffort(value) {
@@ -177,7 +193,7 @@ export function createQuickChat(deps) {
     Object.assign(state, {
       status: "idle", error: "", config: null, models: [], modelIndex: -1, conversations: [], nextCursor: "",
       loadingMore: false, selectedId: null, conversation: null, messages: [], loadingMessages: false, runId: null,
-      running: false, sending: false, stopping: false, abort: null,
+      running: false, sending: false, stopping: false, abort: null, webSearch: false,
     });
     state.errors.clear();
     attempts.settle();
@@ -384,12 +400,14 @@ export function createQuickChat(deps) {
   }
 
   async function admit(conversationId, body, keyScope, keyValue) {
-    const attempt = attempts.begin(keyScope, keyValue);
+    // Read once so the request id and the request body agree, even if the toggle changes mid-flight.
+    const search = webSearchOn();
+    const attempt = attempts.begin(keyScope, `${keyValue}\u0000${search ? "search" : ""}`);
     const model = currentModel();
     return request(`/v1/chat/conversations/${encodeURIComponent(conversationId)}/runs`, {
       method: "POST",
       timeout: 20_000,
-      body: { clientRequestId: attempt.clientRequestId, providerId: model?.providerId || "", modelId: model?.modelId || "", ...(currentEffort() ? { reasoningEffort: currentEffort() } : {}), ...body },
+      body: { clientRequestId: attempt.clientRequestId, providerId: model?.providerId || "", modelId: model?.modelId || "", ...(currentEffort() ? { reasoningEffort: currentEffort() } : {}), ...(search ? { webSearch: true } : {}), ...body },
     });
   }
 
@@ -423,6 +441,7 @@ export function createQuickChat(deps) {
         throw error;
       }
       attempts.settle();
+      state.webSearch = false;
       if (generation !== state.generation) return true;
       if (response.replayed) state.messages = await loadAllMessages(conversationId);
       else {
@@ -671,6 +690,7 @@ export function createQuickChat(deps) {
   return {
     state,
     bootstrap, reset, select, newConversation, send, stop, regenerate, rename, remove, setModel, setEffort, loadMore,
+    webSearchAvailable, webSearchOn, setWebSearch,
     renderSidebar, renderThread, renderModelSelect, renderEffortSelect, effortOptions, currentEffort, currentModel, topbar, canSend, isRunning, limit,
     hasText: () => messageText(lastAssistantMessage(state.messages)).length > 0,
     mountThread(root) { threadRoot = root; },

@@ -65,6 +65,20 @@ export function applyChatEvent(messages, envelope) {
       return { ...withText(message, (text) => text + data.text), status: "streaming" };
     });
     if (!found) result.snapshotRequired = true;
+  } else if (type === "tool.search.started" && typeof data.query === "string") {
+    // Live progress only. The finished search arrives as a "sources" part with the completed event.
+    result.messages = messages.map((message) => (message.id === data.messageId ? { ...message, status: "streaming", searching: { callId: data.callId, query: data.query } } : message));
+  } else if (type === "tool.search.completed" && typeof data.callId === "string") {
+    let found = false;
+    result.messages = messages.map((message) => {
+      if (message.id !== data.messageId) return message;
+      found = true;
+      const parts = Array.isArray(message.parts) ? message.parts.filter((part) => !(part.type === "sources" && part.callId === data.callId)) : [];
+      parts.push({ type: "sources", callId: data.callId, query: String(data.query ?? ""), status: String(data.status ?? ""), items: Array.isArray(data.items) ? data.items : [] });
+      const { searching, ...rest } = message;
+      return { ...rest, parts, status: "streaming" };
+    });
+    if (!found) result.snapshotRequired = true;
   } else if (type === "message.completed") {
     result.messages = messages.map((message) => (message.id === data.messageId ? { ...message, status: "completed" } : message));
   } else if (isTerminalRunEvent(type)) {
@@ -112,6 +126,7 @@ const ERROR_TEXT = {
   revision_conflict: "对话已在别处更新，请刷新后重试。",
   cursor_expired: "事件游标已过期，正在重新同步。",
   forbidden: "你没有访问这个对话的权限。",
+  web_search_unavailable: "当前组织未开启联网搜索，请关闭搜索后重试。",
   not_found: "对话不存在或已被删除。",
 };
 

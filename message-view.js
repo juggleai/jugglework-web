@@ -2,6 +2,7 @@ import { h, icon } from "./dom-utils.js";
 import { createMarkdownView, renderMarkdown } from "./markdown.js";
 import { highlight, languageFor } from "./highlight.js";
 import { parseDraft } from "./markdown-draft.js";
+import { numberedSources, searchNotes, searchingQuery, splitCitations } from "./web-search.js";
 
 export function domKey(value) { return encodeURIComponent(value); }
 
@@ -160,21 +161,81 @@ export function createMessageNode(message, options = {}) {
     return article;
   }
   const body = h("div", { class: "assistant-body" });
-  for (const part of message.parts) body.append(createPartNode(part));
+  for (const part of bodyParts(message)) body.append(createPartNode(part));
   article.append(body);
   appendAssistantFooter(article, message, options);
   return article;
 }
 
+/** Parts shown inside the answer. Search sources are a separate block under it. */
+function bodyParts(message) {
+  return message.parts.filter((part) => part.type !== "sources");
+}
+
+/** Numbered source list (title, site, date) under the answer, plus a line for searches that found nothing. */
+function sourcesBlock(message) {
+  const sources = numberedSources(message);
+  const notes = searchNotes(message);
+  if (!sources.length && !notes.length) return null;
+  const block = h("div", { class: "msg-sources", dataset: { sources: String(sources.length) } });
+  for (const note of notes) block.append(h("div", { class: "msg-sources-note", text: note }));
+  if (sources.length) {
+    const list = h("ol", { class: "msg-sources-list" });
+    for (const source of sources) {
+      const link = h("a", { class: "msg-source-link", href: source.url, target: "_blank", rel: "noopener noreferrer nofollow", title: source.url, text: source.title });
+      const meta = [source.site, source.date].filter(Boolean).join(" · ");
+      const item = h("li", { class: "msg-source", dataset: { sourceNumber: String(source.number) }, value: source.number }, h("span", { class: "msg-source-num", text: String(source.number) }), link, meta ? h("span", { class: "msg-source-meta", text: meta }) : null);
+      list.append(item);
+    }
+    block.append(h("div", { class: "msg-sources-title", text: `参考来源（${sources.length}）` }), list);
+  }
+  return block;
+}
+
+/**
+ * Turns [n] markers in rendered answer text into links to the matching source. Works on text nodes only, so
+ * code blocks and existing links are left alone and no HTML is ever parsed.
+ */
+export function linkCitations(root, message) {
+  const sources = numberedSources(message);
+  if (!sources.length) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!/\[\d{1,3}\]/.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+      return node.parentElement?.closest("code, pre, a, .msg-cite") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const targets = [];
+  while (walker.nextNode()) targets.push(walker.currentNode);
+  for (const node of targets) {
+    const pieces = splitCitations(node.nodeValue, sources);
+    if (!pieces.some((piece) => piece.citation)) continue;
+    const fragment = document.createDocumentFragment();
+    for (const piece of pieces) {
+      if (piece.citation) {
+        const { number, url, title } = piece.citation;
+        fragment.append(h("a", { class: "msg-cite", href: url, target: "_blank", rel: "noopener noreferrer nofollow", title, "aria-label": `来源 ${number}：${title}`, text: String(number) }));
+      } else fragment.append(document.createTextNode(piece.text));
+    }
+    node.replaceWith(fragment);
+  }
+}
+
 export function appendAssistantFooter(article, message, options = {}) {
   article.querySelector(":scope > .msg-footer")?.remove();
   article.querySelector(":scope > .msg-actions")?.remove();
+  article.querySelector(":scope > .msg-sources")?.remove();
   const streaming = message.status === "streaming" || message.status === "pending";
   article.classList.toggle("is-streaming", streaming);
   if (streaming) {
-    article.append(h("div", { class: "msg-footer" }, h("div", { class: "live-activity", role: "status", "aria-live": "polite" }, h("span", { class: "live-activity-text", text: "生成回复中..." }))));
+    const query = searchingQuery(message);
+    const label = query ? `正在搜索：${query}` : "生成回复中...";
+    article.append(h("div", { class: "msg-footer" }, h("div", { class: "live-activity", role: "status", "aria-live": "polite" }, h("span", { class: "live-activity-text", text: label }))));
     return;
   }
+  const sourcesNode = sourcesBlock(message);
+  if (sourcesNode) article.append(sourcesNode);
+  linkCitations(article.querySelector(".assistant-body") || article, message);
   const notes = [];
   if (message.status === "partial") notes.push("回答已中断，以上为已生成的部分内容。");
   if (message.status === "failed") notes.push(options.errorText || "生成失败。");
@@ -222,7 +283,7 @@ export function patchStreamingMessage(article, message) {
   const body = article.querySelector(".assistant-body");
   if (!body) return false;
   let handled = true;
-  for (const part of message.parts) {
+  for (const part of bodyParts(message)) {
     const node = body.querySelector(`[data-part-id="${CSS.escape(domKey(String(part.id ?? part.type)))}"]`);
     const view = node && views.get(node);
     if (part.type === "text" && view) view.update(part.text);

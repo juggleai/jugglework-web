@@ -703,6 +703,28 @@ input.invalid { border-color: var(--red); }
 .attachment-remove { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--app-page-bg); color: var(--text); box-shadow: 0 1px 3px rgba(15, 23, 42, .2); }
 .attachment-remove .icon { width: 12px; height: 12px; stroke-width: 2.4; }
 
+/* Per-message option chips above the input (web search). */
+.composer-mode-strip { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 14px 0; }
+.mode-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 10px; border: 1px solid #b8e6f0; border-radius: 999px; background: #e8f8fc; color: #0a6e87; font-size: 12px; font-weight: 500; }
+.mode-chip:hover { background: #d8f2f9; }
+.mode-chip .icon { width: 13px; height: 13px; }
+:root[data-theme="dark"] .mode-chip { border-color: #164b5a; background: #0d2c36; color: #7dd3ea; }
+:root[data-theme="dark"] .mode-chip:hover { background: #12394a; }
+
+/* Search sources under an assistant answer, and the inline [n] citation links. */
+.msg-sources { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 13px; }
+.msg-sources-title { margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.msg-sources-note { font-size: 12px; color: var(--amber); }
+.msg-sources-note + .msg-sources-title, .msg-sources-note + .msg-sources-list { margin-top: 6px; }
+.msg-sources-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.msg-source { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.msg-source-num { flex: 0 0 auto; min-width: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.msg-source-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; font-weight: 500; }
+.msg-source-link:hover { text-decoration: underline; }
+.msg-source-meta { flex: 0 0 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.msg-cite { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin: 0 1px; padding: 0 4px; border-radius: 8px; background: var(--slate-3); color: var(--slate-11); font-size: 10px; font-weight: 600; line-height: 1; text-decoration: none; vertical-align: 2px; }
+.msg-cite:hover { background: var(--slate-5, var(--slate-3)); }
+
 /* Sketch dialog. */
 .sketch-layer { position: fixed; inset: 0; z-index: 70; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px; background: rgba(15, 23, 42, .45); }
 :root[data-theme="dark"] .sketch-layer { background: rgba(0, 0, 0, .65); }

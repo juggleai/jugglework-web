@@ -40,6 +40,7 @@ const files = new Map([
   ["/markdown.js", ["markdown.js", "text/javascript; charset=utf-8"]],
   ["/message-view.js", ["message-view.js", "text/javascript; charset=utf-8"]],
   ["/chat-state.js", ["chat-state.js", "text/javascript; charset=utf-8"]],
+  ["/web-search.js", ["web-search.js", "text/javascript; charset=utf-8"]],
   ["/quick-chat-stream.js", ["quick-chat-stream.js", "text/javascript; charset=utf-8"]],
   ["/quick-chat.js", ["quick-chat.js", "text/javascript; charset=utf-8"]],
   ["/highlight.js", ["highlight.js", "text/javascript; charset=utf-8"]],

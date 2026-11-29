@@ -65,6 +65,7 @@ const smsSentAt = {};
 const conversations = new Map();
 const messages = new Map();
 const runs = new Map();
+const runBodies = [];
 const id = (p) => `${p}_${++seq}`;
 const now = () => new Date().toISOString();
 
@@ -113,7 +114,7 @@ createServer(async (req, res) => {
   if (p === "/v1/plugins") return json(res, 200, { items: [{ id: "pl1", name: "Design Review", description: "审阅设计稿并给出建议", status: "active", memberCount: 3 }, { id: "pl2", name: "Release Notes", description: "", status: "active", memberCount: 2 }] });
   if (p === "/v1/mcp-connections") return json(res, 200, { connections: [{ id: "c1", name: "GitHub", status: "active", connectedForMe: true, needsReconnect: false }, { id: "c2", name: "Linear", status: "active", connectedForMe: false, needsReconnect: true }, { id: "c3", name: "Notion", status: "active", connectedForMe: false, needsReconnect: false }] });
   if (p === "/__log") return json(res, 200, stubLog);
-  if (p === "/v1/chat/config") return json(res, 200, { schemaVersion: 1, enabled: true, defaultProviderId: "p1", defaultModelId: "m1", limits: { maxInputBytes: 2000, maxOutputTokens: 4096, runTimeoutSeconds: 120 } });
+  if (p === "/v1/chat/config") return json(res, 200, { schemaVersion: 1, enabled: true, webSearch: { available: process.env.STUB_WEB_SEARCH !== "off" }, defaultProviderId: "p1", defaultModelId: "m1", limits: { maxInputBytes: 2000, maxOutputTokens: 4096, runTimeoutSeconds: 120 } });
   if (p === "/v1/chat/models") return json(res, 200, { items: [{ providerId: "p1", providerName: "JuggleRouter", modelId: "m1", modelName: "claude-sonnet-5.5", contextWindow: 200000, variants: ["low", "medium", "high"] }, { providerId: "p1", providerName: "JuggleRouter", modelId: "m2", modelName: "gpt-5", variants: [] }, { providerId: "p2", providerName: "Anthropic", modelId: "m3", modelName: "claude-opus-4", variants: [] }, { providerId: "p2", providerName: "Anthropic", modelId: "m4", modelName: "claude-haiku-4", variants: [] }, { providerId: "p3", providerName: "DeepSeek", modelId: "m5", modelName: "deepseek-v4", variants: [] }] });
   if (p === "/v1/chat/conversations" && req.method === "GET") return json(res, 200, { items: [...conversations.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(conv), nextCursor: "" });
   if (p === "/v1/chat/conversations" && req.method === "POST") {
@@ -131,6 +132,8 @@ createServer(async (req, res) => {
   if ((m = p.match(/^\/v1\/chat\/conversations\/([^/]+)\/runs$/))) {
     const b = await body(req); const c = conversations.get(m[1]); const list = messages.get(m[1]);
     for (const r of runs.values()) if (r.conversationId === m[1] && r.clientRequestId === b.clientRequestId) return json(res, 200, { ...runView(r), replayed: true });
+    if (b.webSearch && process.env.STUB_WEB_SEARCH === "off") return json(res, 422, { error: "web_search_unavailable", message: "Web search is not available for this organization." });
+    runBodies.push(b);
     let userId = b.userMessageId;
     if (b.operation !== "regenerate") {
       userId = id("msg"); list.push({ id: userId, conversationId: m[1], role: "user", parts: b.parts, status: "completed", sequence: list.length + 1, current: true });
@@ -140,7 +143,7 @@ createServer(async (req, res) => {
     list.push({ id: aid, conversationId: m[1], role: "assistant", parts: [], status: "pending", sequence: list.length + 1, current: true });
     const run = { id: id("run"), conversationId: m[1], clientRequestId: b.clientRequestId, userMessageId: userId, assistantMessageId: aid, status: "queued", lastEventSequence: 0, events: [], cancelled: false };
     runs.set(run.id, run); c.activeRunId = run.id; c.updatedAt = now();
-    generate(run, list, c);
+    generate(run, list, c, Boolean(b.webSearch));
     return json(res, 202, { ...runView(run), replayed: false, eventsUrl: `/api/v1/chat/runs/${run.id}/events` });
   }
   if ((m = p.match(/^\/v1\/chat\/runs\/([^/]+)$/))) { const r = runs.get(m[1]); return r ? json(res, 200, runView(r)) : json(res, 404, { error: "not_found", message: "x" }); }
@@ -155,6 +158,7 @@ createServer(async (req, res) => {
     req.on("close", () => clearInterval(timer));
     return;
   }
+  if (p === "/__runs") return json(res, 200, runBodies);
   json(res, 404, { error: "not_found", message: p });
 }).listen(PORT, "127.0.0.1", () => console.log(`stub http://127.0.0.1:${PORT}`));
 
@@ -163,13 +167,27 @@ function runView(r) {
   return { id: r.id, conversationId: r.conversationId, userMessageId: r.userMessageId, assistantMessageId: r.assistantMessageId, status: r.status, lastEventSequence: r.lastEventSequence, assistant: a };
 }
 function emit(r, type, data) { r.lastEventSequence += 1; r.events.push({ schemaVersion: 1, runId: r.id, sequence: r.lastEventSequence, type, occurredAt: now(), data }); }
-async function generate(r, list, c) {
+const SEARCH_ITEMS = [
+  { title: "联邦储备委员会宣布利率决定", url: "https://news.example.com/fed", siteName: "示例新闻", date: "2026-11-28", snippet: "..." },
+  { title: "恶意链接", url: "javascript:alert(1)", siteName: "evil", date: "", snippet: "" },
+  { title: "市场收盘综述", url: "https://markets.example.org/close", siteName: "", date: "2026-11-27", snippet: "..." },
+];
+async function generate(r, list, c, webSearch = false) {
   const a = list.find((x) => x.id === r.assistantMessageId);
   await new Promise((x) => setTimeout(x, 150)); r.status = "running"; a.status = "streaming"; emit(r, "run.started", { runId: r.id, messageId: a.id });
   let text = "";
-  for (const ch of ANSWER.match(/[\s\S]{1,6}/g)) {
+  let answer = ANSWER;
+  if (webSearch) {
+    emit(r, "tool.search.started", { messageId: a.id, callId: "call_1", query: "最新 利率 决定" });
+    await new Promise((x) => setTimeout(x, 700));
+    const part = { type: "sources", callId: "call_1", query: "最新 利率 决定", status: "ok", items: SEARCH_ITEMS };
+    a.parts = [{ type: "text", text: "" }, part];
+    emit(r, "tool.search.completed", { messageId: a.id, callId: "call_1", query: part.query, status: "ok", items: part.items });
+    answer = "利率维持不变[1]，市场收盘小幅上涨[3]，另有未知引用[9]。";
+  }
+  for (const ch of answer.match(/[\s\S]{1,6}/g)) {
     if (r.cancelled) { r.status = "cancelled"; a.status = text ? "partial" : "failed"; c.activeRunId = ""; emit(r, "run.cancelled", { runId: r.id, messageId: a.id, status: "cancelled" }); return; }
-    await new Promise((x) => setTimeout(x, 40)); text += ch; a.parts = [{ type: "text", text }]; emit(r, "message.delta", { messageId: a.id, text: ch });
+    await new Promise((x) => setTimeout(x, 40)); text += ch; a.parts = [{ type: "text", text }, ...a.parts.filter((part) => part.type === "sources")]; emit(r, "message.delta", { messageId: a.id, text: ch });
   }
   a.status = "completed"; r.status = "completed"; c.activeRunId = ""; c.updatedAt = now();
   emit(r, "message.completed", { messageId: a.id, runId: r.id, status: "completed" }); emit(r, "run.completed", { runId: r.id, messageId: a.id, status: "completed" });

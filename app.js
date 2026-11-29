@@ -1753,6 +1753,7 @@ function renderComposer() {
     input.placeholder = quickChat.state.status === "disabled" ? "快速对话未启用" : "有问题，尽管问…";
     element("composerPlusButton").disabled = input.disabled || quickChat.isRunning();
     renderAttachments();
+    renderModeStrip();
     const running = quickChat.state.running;
     stopButton.classList.toggle("hidden", !running);
     sendButton.classList.toggle("hidden", running);
@@ -2368,6 +2369,22 @@ async function loadPlusCatalog() {
   plusCatalog.status = "ready";
 }
 
+/**
+ * Web search is a per-message switch in quick chat, offered only where the organization has turned it on.
+ * Remote sessions run on the Desktop, which has its own search, so the entry stays a disabled note there.
+ */
+function webSearchEntry({ chat }) {
+  const base = { id: "web-search", iconName: "globe", label: "网页搜索", description: "查找实时新闻和信息" };
+  if (!chat) return { ...base, disabled: true, badge: { label: "暂不支持", tone: "muted" }, hint: "远程会话请在 Desktop 中使用网页搜索" };
+  if (!quickChat.webSearchAvailable()) return { ...base, disabled: true, badge: { label: "未开启", tone: "muted" }, hint: "当前组织未开启联网搜索，请联系管理员在控制台开启" };
+  const on = quickChat.webSearchOn();
+  return {
+    ...base, description: on ? "下一条消息将联网搜索，再次点击可关闭" : "让下一条消息联网搜索",
+    badge: on ? { label: "已开启", tone: "ok" } : null,
+    run: () => { quickChat.setWebSearch(!on); renderComposer(); },
+  };
+}
+
 /** Menu groups in desktop's order: 添加 / 插件 / MCP. Entries without a web counterpart are not listed. */
 function plusMenuGroups() {
   const loading = plusCatalog.status === "loading";
@@ -2385,7 +2402,7 @@ function plusMenuGroups() {
   if (chat) add.push({ id: "file", iconName: "paperclip", label: "文件", description: "将文本文件附加到当前消息", run: () => element("composerFileInput").click() });
   add.push(
     { id: "draw", iconName: "pen", label: "绘图", description: "绘制并附加图像", disabled: !draw.enabled, hint: draw.reason, run: () => void attachSketch() },
-    { id: "web-search", iconName: "globe", label: "网页搜索", description: "查找实时新闻和信息", disabled: true, badge: { label: "暂不支持", tone: "muted" }, hint: "网页搜索暂不支持，等后端提供联网能力后开放" },
+    webSearchEntry({ chat }),
   );
   return [
     { id: "add", label: "添加", entries: add },
@@ -2459,6 +2476,21 @@ async function attachSketch() {
   state.attachments = result.attachments;
   renderComposer();
   element("promptInput").focus();
+}
+
+/** Chips for options that apply to the next message only (web search). Clicking a chip turns it off. */
+function renderModeStrip() {
+  const strip = element("composerModeStrip");
+  const searching = state.nav === "chat" && quickChat.webSearchOn();
+  strip.classList.toggle("hidden", !searching);
+  const signature = searching ? "web-search" : "";
+  if (strip.dataset.signature === signature) return;
+  strip.dataset.signature = signature;
+  clear(strip);
+  if (!searching) return;
+  const chip = h("button", { type: "button", class: "mode-chip", "aria-label": "关闭联网搜索", title: "点击关闭联网搜索", dataset: { mode: "web-search" } }, icon("globe"), h("span", { text: "联网搜索" }), icon("x"));
+  chip.addEventListener("click", () => { quickChat.setWebSearch(false); renderComposer(); element("promptInput").focus(); });
+  strip.append(chip);
 }
 
 /** Thumbnail strip above the input, one chip per attached image with a remove button. */
